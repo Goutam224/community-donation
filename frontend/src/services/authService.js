@@ -10,6 +10,11 @@ export const registerApi = async (data) => {
   return response.data;
 };
 
+export const getAuthConfigApi = async () => {
+  const response = await api.get("/auth/config");
+  return response.data;
+};
+
 export const meApi = async () => {
   const response = await api.get("/auth/me");
   return response.data;

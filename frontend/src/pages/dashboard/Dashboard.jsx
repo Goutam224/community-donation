@@ -39,7 +39,7 @@ import { colors, radius, shadows } from "../../design-system";
 import { useLanguage } from "../../context/LanguageContext";
 
 export default function Dashboard() {
-  const { user } = useContext(AuthContext);
+  const { user, can } = useContext(AuthContext);
   const { t, isHindi } = useLanguage();
   const navigate = useNavigate();
 
@@ -227,16 +227,29 @@ export default function Dashboard() {
           onClick={() => navigate("/events")}
         />
 
-        <KpiCard
-          title={t("dashboard.net_treasury", "Net Treasury Balance")}
-          value={`₹${metrics.netBalance.toLocaleString("en-IN")}`}
-          trend={metrics.netBalance >= 0 ? (isHindi ? "बचत" : "Surplus") : (isHindi ? "घाटा" : "Deficit")}
-          trendPositive={metrics.netBalance >= 0}
-          trendLabel={isHindi ? "आरक्षित रोकड़" : "reserve funds"}
-          icon={<AccountBalanceWalletIcon />}
-          gradient="linear-gradient(135deg, #22C55E 0%, #16A34A 100%)"
-          onClick={() => navigate("/expenses")}
-        />
+        {can("expenses.view") ? (
+          <KpiCard
+            title={t("dashboard.net_treasury", "Net Treasury Balance")}
+            value={`₹${metrics.netBalance.toLocaleString("en-IN")}`}
+            trend={metrics.netBalance >= 0 ? (isHindi ? "बचत" : "Surplus") : (isHindi ? "घाटा" : "Deficit")}
+            trendPositive={metrics.netBalance >= 0}
+            trendLabel={isHindi ? "आरक्षित रोकड़" : "reserve funds"}
+            icon={<AccountBalanceWalletIcon />}
+            gradient="linear-gradient(135deg, #22C55E 0%, #16A34A 100%)"
+            onClick={() => navigate("/expenses")}
+          />
+        ) : (
+          <KpiCard
+            title={isHindi ? "दैनिक संग्रह व रोकड़ सुपुर्दगी" : "Daily Collection & Handover"}
+            value={isHindi ? "सुपुर्दगी / हैंडओवर" : "Handover / Settle"}
+            trend={isHindi ? "दैनिक रोकड़" : "Daily Cash"}
+            trendPositive={true}
+            trendLabel={isHindi ? "रोकड़ सुपुर्दगी" : "settlements"}
+            icon={<AccountBalanceWalletIcon />}
+            gradient="linear-gradient(135deg, #22C55E 0%, #16A34A 100%)"
+            onClick={() => navigate("/daily-collection")}
+          />
+        )}
       </Box>
 
       {/* 3. CHARTS ROW (CSS Grid for symmetrical 2-column desktop & 1-column mobile) */}

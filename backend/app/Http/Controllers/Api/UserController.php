@@ -23,7 +23,7 @@ class UserController extends Controller
     ): JsonResponse {
 
         $users = $this->userService->list(
-            $request->user()->organization_id
+            $request->user()
         );
 
         return response()->json([
@@ -55,7 +55,7 @@ class UserController extends Controller
     ): JsonResponse {
 
         $user = $this->userService->find(
-            $request->user()->organization_id,
+            $request->user(),
             (int) $id
         );
 
@@ -72,7 +72,7 @@ class UserController extends Controller
     ): JsonResponse {
 
         $user = $this->userService->find(
-            $request->user()->organization_id,
+            $request->user(),
             (int) $id
         );
 
@@ -115,7 +115,7 @@ class UserController extends Controller
         ]);
 
         $user = $this->userService->find(
-            $request->user()->organization_id,
+            $request->user(),
             (int) $id
         );
 
@@ -125,6 +125,38 @@ class UserController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'User permissions updated successfully.',
+            'data' => $user->fresh(),
+        ]);
+    }
+
+    public function toggleVerification(
+        Request $request,
+        $id
+    ): JsonResponse {
+        if (!$request->user()->isAdmin() && !$request->user()->hasPermission('users.manage')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized action.',
+            ], 403);
+        }
+
+        $user = $this->userService->find(
+            $request->user(),
+            (int) $id
+        );
+
+        if ($user->email_verified_at) {
+            $user->email_verified_at = null;
+            $message = "User '{$user->name}' verification revoked.";
+        } else {
+            $user->email_verified_at = now();
+            $message = "User '{$user->name}' verified successfully.";
+        }
+        $user->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => $message,
             'data' => $user->fresh(),
         ]);
     }
@@ -141,7 +173,7 @@ class UserController extends Controller
         }
 
         $user = $this->userService->find(
-            $request->user()->organization_id,
+            $request->user(),
             (int) $id
         );
 

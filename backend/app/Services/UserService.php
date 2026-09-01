@@ -9,14 +9,19 @@ use Illuminate\Support\Facades\Hash;
 
 class UserService
 {
-    public function list(int $organizationId)
+    public function list($userOrOrgId)
     {
-        return User::where(
-            'organization_id',
-            $organizationId
-        )
-        ->latest()
-        ->paginate(20);
+        $query = User::query()->latest();
+
+        if ($userOrOrgId instanceof User) {
+            if (!$userOrOrgId->isSuperAdmin() && $userOrOrgId->organization_id) {
+                $query->where('organization_id', $userOrOrgId->organization_id);
+            }
+        } elseif (is_numeric($userOrOrgId)) {
+            $query->where('organization_id', (int) $userOrOrgId);
+        }
+
+        return $query->paginate(50);
     }
 
     public function create(
@@ -42,15 +47,20 @@ class UserService
     }
 
     public function find(
-        int $organizationId,
+        $userOrOrgId,
         int $id
     ): User {
+        $query = User::query();
 
-        return User::where(
-            'organization_id',
-            $organizationId
-        )
-        ->findOrFail($id);
+        if ($userOrOrgId instanceof User) {
+            if (!$userOrOrgId->isSuperAdmin() && $userOrOrgId->organization_id) {
+                $query->where('organization_id', $userOrOrgId->organization_id);
+            }
+        } elseif (is_numeric($userOrOrgId)) {
+            $query->where('organization_id', (int) $userOrOrgId);
+        }
+
+        return $query->findOrFail($id);
     }
 
     public function update(

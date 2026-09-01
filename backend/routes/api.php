@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\DonationReportController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\DonationReceiptController;
+use App\Http\Controllers\Api\DonationReceiptPdfController;
 use App\Http\Controllers\Api\HouseholdLedgerController;
 use App\Http\Controllers\Api\EventLedgerController;
 use App\Http\Controllers\Api\UserController;
@@ -320,24 +321,36 @@ Route::delete('/master-categories/{id}', [MasterCategoryController::class, 'dest
 });
 
 
-Route::middleware([
-    'auth:sanctum',
-    'role:super_admin,admin'
-])->group(function () {
-
+Route::middleware('auth:sanctum')->group(function () {
     Route::get(
         '/users',
         [UserController::class, 'index']
     );
 
-    Route::post(
-        '/users',
-        [UserController::class, 'store']
-    );
-
     Route::get(
         '/users/{id}',
         [UserController::class, 'show']
+    );
+
+    Route::get(
+        '/me',
+        [UserController::class, 'me']
+    );
+
+    Route::post(
+        '/change-password',
+        [UserController::class, 'changePassword']
+    );
+});
+
+Route::middleware([
+    'auth:sanctum',
+    'role:super_admin,admin'
+])->group(function () {
+
+    Route::post(
+        '/users',
+        [UserController::class, 'store']
     );
 
     Route::put(
@@ -360,14 +373,10 @@ Route::middleware([
         [UserController::class, 'destroy']
     );
 
-    Route::get(
-        '/me',
-        [UserController::class, 'me']
-    );
-
-    Route::post(
-        '/change-password',
-        [UserController::class, 'changePassword']
+    Route::match(
+        ['patch', 'post'],
+        '/users/{id}/verify',
+        [UserController::class, 'toggleVerification']
     );
 });
 

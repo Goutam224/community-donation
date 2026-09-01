@@ -135,7 +135,14 @@ export default function DailyCollection() {
   const loadUsers = async () => {
     try {
       const res = await getUsersApi();
-      setUsers(res.data?.data || res.data || []);
+      const list = Array.isArray(res?.data?.data)
+        ? res.data.data
+        : Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res)
+        ? res
+        : [];
+      setUsers(list);
     } catch (err) {
       console.error("Failed to load users", err);
     }
@@ -303,20 +310,32 @@ export default function DailyCollection() {
 
   // Open Handover Modal for specific collector
   const openHandoverModal = (collector) => {
+    const inHand = Number(
+      collector.cash_in_hand !== undefined ? collector.cash_in_hand : (collector.cash_amount || 0)
+    );
+
+    if (inHand <= 0) {
+      toast.error(
+        isHindi
+          ? "इस कार्यकर्ता का सारा नकद पहले ही समिति को जमा हो चुका है (हाथ में ₹0 रोकड़ शेष है)।"
+          : "All cash from this collector has already been handed over (₹0 cash in hand)."
+      );
+      return;
+    }
+
     setHandoverCollector(collector);
     const now = new Date();
     const nowIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
       .toISOString()
       .slice(0, 16);
 
-    const defaultAmount =
-      collector.cash_in_hand !== undefined && collector.cash_in_hand > 0
-        ? String(collector.cash_in_hand)
-        : String(collector.cash_amount || 0);
+    const adminOrTreasurer =
+      users.find((u) => u.role === "super_admin" || u.role === "admin" || u.role === "treasurer") ||
+      users[0];
 
     setHandoverForm({
-      amount: defaultAmount,
-      received_by: users.length > 0 ? String(users[0].id) : "",
+      amount: String(inHand),
+      received_by: adminOrTreasurer ? String(adminOrTreasurer.id) : "",
       handover_date: nowIso,
       notes: "",
     });
@@ -326,19 +345,39 @@ export default function DailyCollection() {
   // Submit Cash Handover
   const handleHandoverSubmit = async (e) => {
     e.preventDefault();
-    if (!handoverForm.amount || Number(handoverForm.amount) <= 0) {
+    const enteredAmount = Number(handoverForm.amount);
+    const inHand = Number(
+      handoverCollector?.cash_in_hand !== undefined
+        ? handoverCollector.cash_in_hand
+        : (handoverCollector?.cash_amount || 0)
+    );
+
+    if (!enteredAmount || enteredAmount <= 0) {
       toast.error(isHindi ? "कृपया वैध राशि दर्ज करें" : "Please enter a valid amount");
+      return;
+    }
+
+    if (enteredAmount > inHand) {
+      toast.error(
+        isHindi
+          ? `सुपुर्दगी राशि हाथ में उपलब्ध नकद (₹${inHand.toLocaleString("en-IN")}) से अधिक नहीं हो सकती।`
+          : `Handover amount cannot exceed available cash in hand (₹${inHand.toLocaleString("en-IN")}).`
+      );
       return;
     }
 
     setHandoverSubmitting(true);
     try {
+      const formattedDatePayload = handoverForm.handover_date
+        ? handoverForm.handover_date.replace("T", " ") + (handoverForm.handover_date.length === 16 ? ":00" : "")
+        : new Date().toISOString().slice(0, 19).replace("T", " ");
+
       const payload = {
         collector_id: handoverCollector.collector_id,
-        amount: Number(handoverForm.amount),
+        amount: enteredAmount,
         received_by: handoverForm.received_by ? Number(handoverForm.received_by) : null,
         event_id: selectedEventId ? Number(selectedEventId) : null,
-        handover_date: handoverForm.handover_date ? new Date(handoverForm.handover_date).toISOString() : new Date().toISOString(),
+        handover_date: formattedDatePayload,
         notes: handoverForm.notes || null,
       };
 
@@ -356,7 +395,13 @@ export default function DailyCollection() {
       // Share WhatsApp slip
       const createdHandover = res.data || res;
       if (createdHandover) {
-        shareHandoverSlipWhatsApp(createdHandover, handoverCollector.collector_name);
+        shareHandoverSlipWhatsApp(
+          {
+            ...createdHandover,
+            handover_date: formattedDatePayload,
+          },
+          handoverCollector.collector_name
+        );
       }
     } catch (err) {
       console.error("Handover submission error", err);
@@ -368,15 +413,22 @@ export default function DailyCollection() {
 
   // Generate & Share Handover WhatsApp Slip (Language dependent)
   const shareHandoverSlipWhatsApp = (handover, collectorName) => {
-    const dateStr = handover.handover_date
-      ? new Date(handover.handover_date).toLocaleString(isHindi ? "hi-IN" : "en-IN", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : new Date().toLocaleString(isHindi ? "hi-IN" : "en-IN");
+    const formatHandoverDate = (dateVal) => {
+      if (!dateVal) return new Date().toLocaleString(isHindi ? "hi-IN" : "en-IN");
+      const clean = typeof dateVal === "string" ? dateVal.replace(" ", "T") : dateVal;
+      const d = new Date(clean);
+      if (isNaN(d.getTime())) return String(dateVal);
+      return d.toLocaleString(isHindi ? "hi-IN" : "en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      });
+    };
+
+    const dateStr = formatHandoverDate(handover.handover_date || handoverForm.handover_date);
 
     let msg = "";
     if (isHindi) {
@@ -985,16 +1037,32 @@ export default function DailyCollection() {
                             <TableCell align="center">
                               <Stack direction="row" spacing={1} justifyContent="center">
                                 {c.collector_id && (
-                                  <Tooltip title={isHindi ? "समिति को रोकड़ जमा करें" : "Handover cash to Treasurer/Admin"}>
-                                    <AppButton
-                                      size="small"
-                                      variant={hasHandoverDue ? "primary" : "secondary"}
-                                      startIcon={<PaymentsIcon fontSize="small" />}
-                                      onClick={() => openHandoverModal(c)}
-                                      sx={{ fontSize: "0.75rem", py: 0.5, px: 1.2 }}
-                                    >
-                                      {isHindi ? "रोकड़ जमा" : "Handover"}
-                                    </AppButton>
+                                  <Tooltip
+                                    title={
+                                      hasHandoverDue
+                                        ? (isHindi ? "समिति को रोकड़ जमा करें" : "Handover cash to Treasurer/Admin")
+                                        : (isHindi ? "कोई रोकड़ शेष नहीं है (हिसाब चुकता)" : "All cash settled (₹0 in hand)")
+                                    }
+                                  >
+                                    <span>
+                                      <AppButton
+                                        size="small"
+                                        variant={hasHandoverDue ? "primary" : "secondary"}
+                                        disabled={!hasHandoverDue}
+                                        startIcon={<PaymentsIcon fontSize="small" />}
+                                        onClick={() => openHandoverModal(c)}
+                                        sx={{
+                                          fontSize: "0.75rem",
+                                          py: 0.5,
+                                          px: 1.2,
+                                          opacity: hasHandoverDue ? 1 : 0.6,
+                                        }}
+                                      >
+                                        {hasHandoverDue
+                                          ? (isHindi ? "रोकड़ जमा" : "Handover")
+                                          : (isHindi ? "हिसाब चुकता" : "Settled")}
+                                      </AppButton>
+                                    </span>
                                   </Tooltip>
                                 )}
 
@@ -1132,10 +1200,14 @@ export default function DailyCollection() {
                               fullWidth
                               size="small"
                               variant={hasHandoverDue ? "primary" : "secondary"}
+                              disabled={!hasHandoverDue}
                               startIcon={<PaymentsIcon fontSize="small" />}
                               onClick={() => openHandoverModal(c)}
+                              sx={{ opacity: hasHandoverDue ? 1 : 0.6 }}
                             >
-                              {isHindi ? "रोकड़ जमा करें" : "Handover Cash"}
+                              {hasHandoverDue
+                                ? (isHindi ? "रोकड़ जमा करें" : "Handover Cash")
+                                : (isHindi ? "हिसाब चुकता (₹0 रोकड़)" : "Settled (₹0 Cash)")}
                             </AppButton>
                           )}
 
@@ -1301,13 +1373,24 @@ export default function DailyCollection() {
                 fullWidth
               >
                 <MenuItem value="">
-                  <em>{isHindi ? "समिति कोषाध्यक्ष / अध्यक्ष" : "Select Admin / Treasurer"}</em>
+                  <em>{isHindi ? "समिति कोषाध्यक्ष / अध्यक्ष चुनें" : "Select Admin / Treasurer"}</em>
                 </MenuItem>
-                {users.map((u) => (
-                  <MenuItem key={u.id} value={String(u.id)}>
-                    {u.name} ({u.role || "Admin"})
-                  </MenuItem>
-                ))}
+                {users.map((u) => {
+                  const roleLabel =
+                    u.role === "super_admin"
+                      ? (isHindi ? "मुख्य व्यवस्थापक (Super Admin)" : "Super Admin")
+                      : u.role === "admin"
+                      ? (isHindi ? "व्यवस्थापक (Admin)" : "Admin")
+                      : u.role === "treasurer"
+                      ? (isHindi ? "कोषाध्यक्ष (Treasurer)" : "Treasurer")
+                      : (isHindi ? "कार्यकर्ता (Volunteer)" : u.role || "Member");
+
+                  return (
+                    <MenuItem key={u.id} value={String(u.id)}>
+                      {u.name} — {roleLabel}
+                    </MenuItem>
+                  );
+                })}
               </AppInput>
 
               {/* Date & Time */}

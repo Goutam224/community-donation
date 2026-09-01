@@ -1,4 +1,4 @@
-import { useState, useContext } from "react";
+import { useState, useEffect } from "react";
 import {
   Box,
   Typography,
@@ -8,6 +8,8 @@ import {
   Stack,
   Divider,
   MenuItem,
+  Alert,
+  AlertTitle,
 } from "@mui/material";
 import PersonOutlinedIcon from "@mui/icons-material/PersonOutlined";
 import EmailOutlinedIcon from "@mui/icons-material/EmailOutlined";
@@ -17,12 +19,13 @@ import BadgeOutlinedIcon from "@mui/icons-material/BadgeOutlined";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import HowToRegIcon from "@mui/icons-material/HowToReg";
+import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 
-import { AuthContext } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { registerApi, loginApi, meApi } from "../../services/authService";
+import { registerApi, getAuthConfigApi } from "../../services/authService";
 import AuthLayout from "../../layouts/AuthLayout";
 import AppInput from "../../components/common/AppInput";
 import AppButton from "../../components/common/AppButton";
@@ -40,9 +43,32 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [hasAdmin, setHasAdmin] = useState(true); // Default to true for security
+  const [registrationComplete, setRegistrationComplete] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
 
   const navigate = useNavigate();
-  const { setUser } = useContext(AuthContext);
+
+  useEffect(() => {
+    loadAuthConfig();
+  }, []);
+
+  const loadAuthConfig = async () => {
+    try {
+      const res = await getAuthConfigApi();
+      const adminExists = res?.data?.has_admin !== false;
+      setHasAdmin(adminExists);
+      if (adminExists) {
+        setForm((prev) => ({ ...prev, role: "volunteer" }));
+      } else {
+        setForm((prev) => ({ ...prev, role: "admin" }));
+      }
+    } catch (err) {
+      console.warn("Could not load auth config, defaulting to secure volunteer role:", err);
+      setHasAdmin(true);
+      setForm((prev) => ({ ...prev, role: "volunteer" }));
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -57,25 +83,25 @@ export default function Register() {
 
     // Basic client validation
     if (!form.name.trim()) {
-      toast.error("Please enter your full name");
+      toast.error(isHindi ? "कृपया अपना पूरा नाम दर्ज करें" : "Please enter your full name");
       return;
     }
     if (!form.email.trim()) {
-      toast.error("Please enter a valid email address");
+      toast.error(isHindi ? "कृपया वैध ईमेल दर्ज करें" : "Please enter a valid email address");
       return;
     }
     if (!form.password || form.password.length < 6) {
-      toast.error("Password must be at least 6 characters");
+      toast.error(isHindi ? "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए" : "Password must be at least 6 characters");
       return;
     }
     if (form.password !== form.password_confirmation) {
-      toast.error("Passwords do not match");
+      toast.error(isHindi ? "पासवर्ड मेल नहीं खाते" : "Passwords do not match");
       return;
     }
 
     setLoading(true);
     try {
-      const response = await registerApi({
+      await registerApi({
         name: form.name,
         email: form.email,
         mobile: form.mobile,
@@ -84,61 +110,79 @@ export default function Register() {
         password_confirmation: form.password_confirmation,
       });
 
-      toast.success("Account created successfully!");
-
-      // If registration returns token directly
-      const token =
-        response.token ||
-        response.access_token ||
-        response.data?.token;
-
-      if (token) {
-        localStorage.setItem("token", token);
-        try {
-          const me = await meApi();
-          const userData = me.data || me.user || me;
-          setUser(userData);
-          localStorage.setItem("user", JSON.stringify(userData));
-        } catch (err) {
-          console.warn("Could not fetch profile:", err);
-        }
-        navigate("/dashboard");
-      } else {
-        // Attempt auto-login or redirect to login
-        try {
-          const loginRes = await loginApi({
-            email: form.email,
-            password: form.password,
-          });
-          const loginToken =
-            loginRes.token ||
-            loginRes.access_token ||
-            loginRes.data?.token;
-          if (loginToken) {
-            localStorage.setItem("token", loginToken);
-            const me = await meApi();
-            const userData = me.data || me.user || me;
-            setUser(userData);
-            localStorage.setItem("user", JSON.stringify(userData));
-            navigate("/dashboard");
-            return;
-          }
-        } catch (err) {
-          // Redirect to login page
-          navigate("/");
-        }
-      }
+      setRegisteredEmail(form.email);
+      setRegistrationComplete(true);
+      toast.success(
+        isHindi
+          ? "खाता सफलतापूर्वक बन गया! व्यवस्थापक सत्यापन की प्रतीक्षा करें।"
+          : "Registration submitted! Awaiting administrator verification."
+      );
     } catch (error) {
       console.error("Registration failed:", error.response?.data || error);
       const msg =
+        error.response?.data?.errors?.role?.[0] ||
+        error.response?.data?.errors?.email?.[0] ||
         error.response?.data?.message ||
         error.response?.data?.error ||
-        "Registration failed. Please check your details.";
+        (isHindi ? "पंजीकरण विफल रहा। कृपया पुनः प्रयास करें।" : "Registration failed. Please check your details.");
       toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
+
+  if (registrationComplete) {
+    return (
+      <AuthLayout
+        title={isHindi ? "पंजीकरण अनुरोध प्राप्त हुआ" : "Registration Submitted"}
+        subtitle={isHindi ? "खाता सत्यापन प्रक्रियाधीन है" : "Account verification is pending"}
+      >
+        <Box sx={{ textAlign: "center", py: 2 }}>
+          <Box
+            sx={{
+              display: "inline-flex",
+              p: 2,
+              borderRadius: "50%",
+              bgcolor: "warning.light",
+              color: "warning.dark",
+              mb: 2.5,
+            }}
+          >
+            <HourglassEmptyIcon sx={{ fontSize: 48 }} />
+          </Box>
+
+          <Typography variant="h6" fontWeight={800} sx={{ mb: 1 }}>
+            {isHindi ? "सत्यापन की प्रतीक्षा है" : "Awaiting Admin Verification"}
+          </Typography>
+
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3, px: { xs: 1, sm: 3 } }}>
+            {isHindi
+              ? `आपका खाता (${registeredEmail}) सफलतापूर्वक पंजीकृत हो गया है। व्यवस्थापक (Admin) द्वारा इसे सत्यापित (Verify) करने के बाद ही आप लॉगिन कर पाएंगे।`
+              : `Your account (${registeredEmail}) has been registered. You will be able to log in once the administrator verifies and activates your account.`}
+          </Typography>
+
+          <Alert severity="info" sx={{ mb: 3, textAlign: "left", borderRadius: 3 }}>
+            <AlertTitle sx={{ fontWeight: 700 }}>
+              {isHindi ? "व्यवस्थापक से संपर्क करें" : "Next Steps"}
+            </AlertTitle>
+            {isHindi
+              ? "कृपया समिति व्यवस्थापक को सूचित करें ताकि वे व्यवस्थापक पैनल से आपका खाता सत्यापित कर सकें।"
+              : "Please notify your committee admin to approve and verify your account in the Users panel."}
+          </Alert>
+
+          <AppButton
+            variant="gradient"
+            size="large"
+            fullWidth
+            endIcon={<ArrowForwardIcon />}
+            onClick={() => navigate("/login")}
+          >
+            {isHindi ? "लॉगिन पृष्ठ पर जाएं" : "Go to Sign In"}
+          </AppButton>
+        </Box>
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout
@@ -190,9 +234,27 @@ export default function Register() {
             value={form.role}
             onChange={handleChange}
             startIcon={<BadgeOutlinedIcon fontSize="small" />}
+            // helperText={
+            //   hasAdmin
+            //     ? (isHindi
+            //         ? "व्यवस्थापक खाता पहले से मौजूद है। केवल कार्यकर्ता / कोषाध्यक्ष के रूप में पंजीकरण करें।"
+            //         : "Administrator account already exists. Register as volunteer or collector.")
+            //     : (isHindi
+            //         ? "समिति के प्रथम व्यवस्थापक (Admin) के रूप में पंजीकरण करें।"
+            //         : "Registering as the initial committee administrator.")
+            // }
           >
-            <MenuItem value="volunteer">{t("users.collector_role", "Volunteer / Field Collector")}</MenuItem>
-            <MenuItem value="admin">{t("users.admin_role", "Super Admin / Committee President")}</MenuItem>
+            <MenuItem value="volunteer">
+              {isHindi ? "कार्यकर्ता / फील्ड संग्राहक (Volunteer / Field Collector)" : "Volunteer / Field Collector"}
+            </MenuItem>
+            <MenuItem value="treasurer">
+              {isHindi ? "कोषाध्यक्ष / हिसाब प्रबंधक (Treasurer)" : "Treasurer / Accounts Manager"}
+            </MenuItem>
+            {!hasAdmin && (
+              <MenuItem value="admin">
+                {t("users.admin_role", "Super Admin / Committee President")}
+              </MenuItem>
+            )}
           </AppInput>
 
           <Grid container spacing={2}>
@@ -205,6 +267,7 @@ export default function Register() {
                 value={form.password}
                 onChange={handleChange}
                 required
+                autoComplete="new-password"
                 startIcon={<LockOutlinedIcon fontSize="small" />}
                 endAdornment={
                   <InputAdornment position="end">
@@ -234,6 +297,7 @@ export default function Register() {
                 value={form.password_confirmation}
                 onChange={handleChange}
                 required
+                autoComplete="new-password"
                 startIcon={<LockOutlinedIcon fontSize="small" />}
                 endAdornment={
                   <InputAdornment position="end">
@@ -241,7 +305,7 @@ export default function Register() {
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                       edge="end"
                       size="small"
-                      aria-label="toggle confirm password visibility"
+                      aria-label="toggle password confirmation visibility"
                     >
                       {showConfirmPassword ? (
                         <VisibilityOffOutlinedIcon fontSize="small" />
@@ -261,38 +325,36 @@ export default function Register() {
             size="large"
             fullWidth
             loading={loading}
-            loadingText={t("auth.registering", "Registering...")}
-            endIcon={<HowToRegIcon />}
+            loadingText={t("auth.registering", "Creating Account...")}
+            startIcon={<HowToRegIcon />}
             sx={{ mt: 1 }}
           >
-            {t("auth.register_btn", "Register Organization")}
+            {t("auth.register_submit", "Register")}
           </AppButton>
         </Stack>
 
-        <Divider sx={{ my: 3.5 }}>
+        <Divider sx={{ my: 3 }}>
           <Typography variant="caption" color="text.secondary">
-            {isHindi ? "पहले से पंजीकृत हैं?" : "ALREADY REGISTERED?"}
+            {t("auth.or", "OR")}
           </Typography>
         </Divider>
 
-        <Box sx={{ textAlign: "center" }}>
-          <Typography variant="body2" color="text.secondary">
-            {t("auth.have_account", "Already have an account?")}{" "}
-            <Typography
-              component={Link}
-              to="/"
-              variant="body2"
-              sx={{
-                color: "primary.main",
-                fontWeight: 700,
-                textDecoration: "none",
-                "&:hover": { textDecoration: "underline" },
-              }}
-            >
-              {t("auth.login_link", "Sign In")}
-            </Typography>
+        <Typography variant="body2" align="center" color="text.secondary">
+          {t("auth.have_account", "Already have an account?")}{" "}
+          <Typography
+            component={Link}
+            to="/login"
+            variant="body2"
+            color="primary.main"
+            fontWeight={700}
+            sx={{
+              textDecoration: "none",
+              "&:hover": { textDecoration: "underline" },
+            }}
+          >
+            {t("auth.sign_in", "Sign In")}
           </Typography>
-        </Box>
+        </Typography>
       </Box>
     </AuthLayout>
   );

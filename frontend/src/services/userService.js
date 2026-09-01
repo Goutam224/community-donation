@@ -34,3 +34,8 @@ export const updateUserPermissionsApi = async (id, permissions) => {
   const response = await api.put(`/users/${id}/permissions`, { permissions });
   return response.data;
 };
+
+export const toggleUserVerificationApi = async (id) => {
+  const response = await api.patch(`/users/${id}/verify`);
+  return response.data;
+};

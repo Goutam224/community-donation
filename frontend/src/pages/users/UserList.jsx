@@ -4,6 +4,8 @@ import { Box, Typography, Avatar, Stack, IconButton, Tooltip, Chip } from "@mui/
 import AddIcon from "@mui/icons-material/Add";
 import PeopleIcon from "@mui/icons-material/People";
 import SecurityIcon from "@mui/icons-material/Security";
+import VerifiedIcon from "@mui/icons-material/Verified";
+import UnpublishedIcon from "@mui/icons-material/Unpublished";
 import toast from "react-hot-toast";
 
 import PageHeader from "../../components/common/PageHeader";
@@ -13,7 +15,7 @@ import AppButton from "../../components/common/AppButton";
 import StatusBadge from "../../components/common/StatusBadge";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import UserPermissionsDialog from "../../components/users/UserPermissionsDialog";
-import { getUsersApi, deleteUserApi } from "../../services/userService";
+import { getUsersApi, deleteUserApi, toggleUserVerificationApi } from "../../services/userService";
 import { colors, radius } from "../../design-system";
 import { useLanguage } from "../../context/LanguageContext";
 import { AuthContext } from "../../context/AuthContext";
@@ -62,12 +64,22 @@ export default function UserList() {
     }
   };
 
+  const handleToggleVerification = async (user) => {
+    try {
+      const res = await toggleUserVerificationApi(user.id);
+      toast.success(res.message || (isHindi ? "सत्यापन स्थिति अपडेट हो गई" : "Verification updated"));
+      loadUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || (isHindi ? "सत्यापन विफल रहा" : "Failed to toggle verification"));
+    }
+  };
+
   const columns = [
     {
       field: "name",
       headerName: isHindi ? "कार्यकर्ता / सदस्य" : "User / Member",
       flex: 1,
-      minWidth: 200,
+      minWidth: 180,
       renderCell: (params) => (
         <Stack direction="row" spacing={1.5} alignItems="center">
           <Avatar
@@ -97,24 +109,49 @@ export default function UserList() {
       field: "email",
       headerName: isHindi ? "ईमेल पता" : "Email Address",
       flex: 1,
-      minWidth: 180,
+      minWidth: 170,
     },
     {
       field: "mobile",
       headerName: isHindi ? "मोबाइल" : "Mobile",
-      width: 140,
+      width: 130,
       renderCell: (params) => params.value || "—",
     },
     {
       field: "role",
       headerName: isHindi ? "भूमिका / पद" : "Role",
-      width: 150,
+      width: 140,
       renderCell: (params) => <StatusBadge status={params.value || "volunteer"} />,
+    },
+    {
+      field: "email_verified_at",
+      headerName: isHindi ? "सत्यापन स्थिति" : "Verification Status",
+      width: 170,
+      renderCell: (params) => {
+        const isVerified = Boolean(params.value);
+        return isVerified ? (
+          <Chip
+            size="small"
+            label={isHindi ? "✅ सत्यापित" : "✅ Verified"}
+            color="success"
+            variant="filled"
+            sx={{ fontWeight: 700, height: 24, fontSize: "0.75rem" }}
+          />
+        ) : (
+          <Chip
+            size="small"
+            label={isHindi ? "⏳ सत्यापन लंबित" : "⏳ Pending Approval"}
+            color="warning"
+            variant="filled"
+            sx={{ fontWeight: 700, height: 24, fontSize: "0.75rem" }}
+          />
+        );
+      },
     },
     {
       field: "permissions_summary",
       headerName: isHindi ? "अधिकार स्थिति" : "Permissions",
-      width: 170,
+      width: 160,
       renderCell: (params) => {
         const isSuper = params.row.role === "super_admin" || params.row.role === "admin";
         const count = Array.isArray(params.row.effective_permissions)
@@ -179,22 +216,53 @@ export default function UserList() {
         rows={filtered}
         loading={loading}
         customActions={(row) => (
-          <Tooltip title={isHindi ? "अधिकार व अनुमतियां प्रबंधित करें" : "Manage Permissions"}>
-            <IconButton
-              size="small"
-              color="primary"
-              onClick={() => setPermissionsTarget(row)}
-              sx={{
-                p: 0.8,
-                borderRadius: radius.sm,
-                "&:hover": {
-                  background: colors.brand.subtleBg,
-                },
-              }}
+          <Stack direction="row" spacing={0.5}>
+            <Tooltip
+              title={
+                row.email_verified_at
+                  ? (isHindi ? "सत्यापन रद्द करें (Revoke)" : "Revoke Verification")
+                  : (isHindi ? "खाता सत्यापित करें (Verify & Approve)" : "Verify & Approve Account")
+              }
             >
-              <SecurityIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
+              <IconButton
+                size="small"
+                color={row.email_verified_at ? "success" : "warning"}
+                onClick={() => handleToggleVerification(row)}
+                sx={{
+                  p: 0.8,
+                  borderRadius: radius.sm,
+                  "&:hover": {
+                    background: row.email_verified_at
+                      ? "rgba(34, 197, 94, 0.12)"
+                      : "rgba(245, 158, 11, 0.12)",
+                  },
+                }}
+              >
+                {row.email_verified_at ? (
+                  <VerifiedIcon fontSize="small" />
+                ) : (
+                  <UnpublishedIcon fontSize="small" />
+                )}
+              </IconButton>
+            </Tooltip>
+
+            <Tooltip title={isHindi ? "अधिकार व अनुमतियां प्रबंधित करें" : "Manage Permissions"}>
+              <IconButton
+                size="small"
+                color="primary"
+                onClick={() => setPermissionsTarget(row)}
+                sx={{
+                  p: 0.8,
+                  borderRadius: radius.sm,
+                  "&:hover": {
+                    background: colors.brand.subtleBg,
+                  },
+                }}
+              >
+                <SecurityIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Stack>
         )}
         onDelete={(row) => setDeleteTarget(row)}
       />
@@ -223,4 +291,3 @@ export default function UserList() {
     </Box>
   );
 }
-

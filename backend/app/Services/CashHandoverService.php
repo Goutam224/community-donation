@@ -6,6 +6,7 @@ use App\Models\CashHandover;
 use App\Models\DonationPayment;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CashHandoverService
 {
@@ -64,6 +65,42 @@ class CashHandoverService
             $eventId = !empty($data['event_id']) ? (int) $data['event_id'] : null;
             $handoverDate = !empty($data['handover_date']) ? $data['handover_date'] : now();
             $notes = $data['notes'] ?? null;
+
+            // 1. Calculate all-time cash collected by this collector
+            $totalCollected = (float) DonationPayment::query()
+                ->where('organization_id', $organizationId)
+                ->where('collected_by', $collectorId)
+                ->where('payment_method', 'cash')
+                ->sum('amount');
+
+            // 2. Calculate all-time cash already handed over
+            $totalHandedOver = (float) CashHandover::query()
+                ->where('organization_id', $organizationId)
+                ->where('collector_id', $collectorId)
+                ->where('status', 'completed')
+                ->sum('amount');
+
+            $currentCashInHand = max(0.0, round($totalCollected - $totalHandedOver, 2));
+
+            if ($currentCashInHand <= 0.001) {
+                throw ValidationException::withMessages([
+                    'amount' => ['इस कार्यकर्ता के पास कोई शेष नकद नहीं है (₹0 रोकड़)। संपूर्ण संग्रह पहले ही जमा हो चुका है। (This collector has ₹0 cash in hand. All collected cash has already been handed over.)'],
+                ]);
+            }
+
+            if ($amount > ($currentCashInHand + 0.01)) {
+                throw ValidationException::withMessages([
+                    'amount' => [
+                        sprintf(
+                            'सुपुर्दगी राशि (₹%s) हाथ में उपलब्ध नकद (₹%s) से अधिक नहीं हो सकती। (Handover amount ₹%s exceeds available cash in hand ₹%s.)',
+                            number_format($amount, 2),
+                            number_format($currentCashInHand, 2),
+                            number_format($amount, 2),
+                            number_format($currentCashInHand, 2)
+                        ),
+                    ],
+                ]);
+            }
 
             // Generate unique voucher / reference number
             $count = CashHandover::where('organization_id', $organizationId)->count() + 1;

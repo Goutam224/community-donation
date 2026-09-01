@@ -87,10 +87,11 @@ export default function Login() {
     } catch (error) {
       console.error("Login failed:", error.response?.data || error);
       const msg =
+        error.response?.data?.errors?.email?.[0] ||
         error.response?.data?.message ||
         error.response?.data?.error ||
         "Invalid email or password";
-      toast.error(msg);
+      toast.error(msg, { duration: 5000 });
     } finally {
       setLoading(false);
     }
