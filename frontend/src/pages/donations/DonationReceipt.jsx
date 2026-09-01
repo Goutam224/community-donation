@@ -425,6 +425,10 @@ export default function DonationReceipt({ isPublic = false }) {
 
     const rNo = receipt.receipt?.number || `REC-${id}`;
     const donorMobile = receipt.donor?.mobile ? `91${receipt.donor.mobile.replace(/\D/g, "")}` : "";
+    const publicReceiptUrl = `${window.location.origin}/receipt/${id}`;
+    const donorName = receipt.donor?.name || "Member";
+    const eventName = receipt.event?.name || "JMD Khudel Event";
+    const amountVal = paidAmount > 0 ? paidAmount : pledgedAmount;
 
     try {
       const canvas = await generateReceiptCanvas();
@@ -432,64 +436,83 @@ export default function DonationReceipt({ isPublic = false }) {
 
       // Convert canvas to blob & file
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png", 1.0));
-      const file = new File([blob], `Donation-Receipt-${rNo}.png`, { type: "image/png" });
+      const file = new File([blob], `Receipt-${rNo}.png`, { type: "image/png" });
 
-      const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      // Always save image to device
+      const imgData = canvas.toDataURL("image/png");
+      const downloadLink = document.createElement("a");
+      downloadLink.href = imgData;
+      downloadLink.download = `Receipt-${rNo}.png`;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
 
-      // 1. ON MOBILE (Android / iPhone): Use native Web Share to directly share the ACTUAL IMAGE FILE to WhatsApp
-      if (isMobileDevice && navigator.canShare && navigator.canShare({ files: [file] })) {
-        toast.dismiss(toastId);
-        await navigator.share({
-          files: [file],
-          title: `Donation Receipt #${rNo}`,
-        });
-        toast.success(isHindi ? "रसीद पर्ची इमेज WhatsApp पर भेजी गई!" : "Receipt image sent to WhatsApp!");
-      } else {
-        // 2. ON DESKTOP / LAPTOP (WhatsApp Web):
-        // Copy image directly to clipboard for instant Ctrl+V
-        try {
-          if (navigator.clipboard && window.ClipboardItem) {
-            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          }
-        } catch (clipErr) {
-          console.warn("Clipboard copy:", clipErr);
+      // Check if Web Share API with files is supported (Native Mobile Share)
+      let canShareFile = false;
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          canShareFile = true;
         }
-
-        // Auto-save image to Downloads
-        const imgData = canvas.toDataURL("image/png");
-        const link = document.createElement("a");
-        link.href = imgData;
-        link.download = `Donation-Receipt-${rNo}.png`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-
-        toast.success(
-          isHindi
-            ? "✅ रसीद इमेज कॉपी हो गई! WhatsApp चैट में Ctrl+V (Paste) करके भेजें।"
-            : "✅ Receipt image copied to clipboard! Press Ctrl+V in WhatsApp chat to send image.",
-          { id: toastId, duration: 6000 }
-        );
-
-        // Open WhatsApp Web with the donor's mobile number (clean without text clutter so user can paste the image)
-        const whatsappUrl = donorMobile
-          ? `https://web.whatsapp.com/send?phone=${donorMobile}`
-          : `https://web.whatsapp.com/`;
-
-        window.open(whatsappUrl, "_blank");
+      } catch (e) {
+        canShareFile = false;
       }
+
+      if (canShareFile && navigator.share) {
+        toast.dismiss(toastId);
+        try {
+          await navigator.share({
+            files: [file],
+            title: `JMD Khudel - Donation Receipt #${rNo}`,
+            text: `🚩 JMD Khudel • Donation Receipt #${rNo}\nDonor: ${donorName}\nEvent: ${eventName}\nAmount: ₹${amountVal.toLocaleString("en-IN")}\nDigital Receipt: ${publicReceiptUrl}`,
+          });
+          toast.success(isHindi ? "रसीद इमेज WhatsApp पर शेयर की गई!" : "Receipt image shared!");
+          return;
+        } catch (shareErr) {
+          if (shareErr.name === "AbortError") {
+            return; // user cancelled share modal
+          }
+          console.warn("navigator.share failed, fallback to direct WhatsApp:", shareErr);
+        }
+      }
+
+      // Desktop clipboard copy
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        }
+      } catch (clipErr) {
+        console.warn("Clipboard copy:", clipErr);
+      }
+
+      toast.success(
+        isHindi
+          ? "✅ रसीद इमेज सेव हो गई! WhatsApp में इमेज अटैच करके भेजें।"
+          : "✅ Receipt image saved! Opening WhatsApp...",
+        { id: toastId, duration: 5000 }
+      );
+
+      const msg = encodeURIComponent(
+        `🚩 *JMD Khudel - Donation Receipt*\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `🧾 *Receipt No:* #${rNo}\n` +
+        `👤 *Donor:* ${donorName}\n` +
+        `🎪 *Event:* ${eventName}\n` +
+        `💰 *Amount:* ₹${amountVal.toLocaleString("en-IN")}\n` +
+        `📅 *Date:* ${formattedDateFull}\n` +
+        `🔗 *Digital Receipt:* ${publicReceiptUrl}\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `_जय माता दी • आपका सहयोग सादर प्राप्त हुआ।_\n` +
+        `*(रसीद पर्ची इमेज फोन में सेव हो चुकी है)*`
+      );
+
+      const whatsappUrl = donorMobile
+        ? `https://api.whatsapp.com/send?phone=${donorMobile}&text=${msg}`
+        : `https://api.whatsapp.com/send?text=${msg}`;
+
+      window.open(whatsappUrl, "_blank");
     } catch (err) {
-      if (err.name !== "AbortError") {
-        console.error("Error generating receipt image:", err);
-        toast.dismiss(toastId);
-        // Fallback open WhatsApp
-        const fallbackUrl = donorMobile
-          ? `https://api.whatsapp.com/send?phone=${donorMobile}`
-          : `https://api.whatsapp.com/`;
-        window.open(fallbackUrl, "_blank");
-      } else {
-        toast.dismiss(toastId);
-      }
+      console.error("Error generating receipt image:", err);
+      toast.error(isHindi ? "रसीद तैयार करने में त्रुटि" : "Failed to prepare receipt image", { id: toastId });
     } finally {
       setGeneratingImage(false);
     }

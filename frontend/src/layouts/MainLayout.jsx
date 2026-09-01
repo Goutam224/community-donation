@@ -185,10 +185,10 @@ export default function MainLayout() {
                 WebkitTextFillColor: "transparent",
               }}
             >
-              Community
+              JMD Khudel
             </Typography>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
-              Donation Manager
+              {isHindi ? "उत्सव व दान प्रबंधन" : "Event & Donation"}
             </Typography>
           </Box>
         </Stack>
@@ -384,12 +384,12 @@ export default function MainLayout() {
                   background: "linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%)",
                   WebkitBackgroundClip: "text",
                   WebkitTextFillColor: "transparent",
-                  maxWidth: { xs: 90, sm: "none" },
+                  maxWidth: { xs: 110, sm: "none" },
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                 }}
               >
-                {isMobile ? "Community" : "Community Donation"}
+                JMD Khudel
               </Typography>
             )}
           </Stack>
