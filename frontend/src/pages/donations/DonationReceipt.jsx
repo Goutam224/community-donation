@@ -386,7 +386,7 @@ export default function DonationReceipt({ isPublic = false }) {
       await document.fonts.ready;
     }
     return await html2canvas(receiptRef.current, {
-      scale: 2.5,
+      scale: 2,
       useCORS: true,
       backgroundColor: "#FFFDF8",
       logging: false,
@@ -460,12 +460,12 @@ export default function DonationReceipt({ isPublic = false }) {
       if (canShareFile && navigator.share) {
         toast.dismiss(toastId);
         try {
+          // IMPORTANT: Do NOT include 'text' or 'url' here. Passing 'text' causes WhatsApp to drop the image and only send text!
           await navigator.share({
             files: [file],
-            title: `JMD Khudel - Donation Receipt #${rNo}`,
-            text: `🚩 JMD Khudel • Donation Receipt #${rNo}\nDonor: ${donorName}\nEvent: ${eventName}\nAmount: ₹${amountVal.toLocaleString("en-IN")}\nDigital Receipt: ${publicReceiptUrl}`,
+            title: `Donation Receipt #${rNo}`,
           });
-          toast.success(isHindi ? "रसीद इमेज WhatsApp पर शेयर की गई!" : "Receipt image shared!");
+          toast.success(isHindi ? "रसीद इमेज WhatsApp/शेयर पर भेजी गई!" : "Receipt image shared!");
           return;
         } catch (shareErr) {
           if (shareErr.name === "AbortError") {
