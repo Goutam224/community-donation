@@ -25,8 +25,8 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 # Set working directory
 WORKDIR /var/www/html
 
-# Copy application files
-COPY . .
+# Copy backend files from the backend/ subfolder into container root
+COPY backend/ .
 
 # Install PHP dependencies
 RUN composer install --no-dev --optimize-autoloader --no-interaction
@@ -48,5 +48,6 @@ RUN echo '<VirtualHost *:80>\n\
     CustomLog ${APACHE_LOG_DIR}/access.log combined\n\
 </VirtualHost>' > /etc/apache2/sites-available/000-default.conf
 
-# Run migrations and start Apache in one command
+# Run migrations and start Apache
 CMD php artisan config:cache && php artisan route:cache && php artisan migrate --force && apache2-foreground
+
