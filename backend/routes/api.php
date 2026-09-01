@@ -34,6 +34,11 @@ Route::prefix('auth')->group(function () {
         'login',
     ]);
 
+    Route::post('/register', [
+        AuthController::class,
+        'register',
+    ]);
+
     /*
     |--------------------------------------------------------------------------
     | Authenticated routes
