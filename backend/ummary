@@ -1,0 +1,23 @@
+[90m= [39m[
+    [34m"[39m[34mevent[39m[34m"[39m => [34;4mApp\Models\Event[39;24m {#8611
+      [34mid[39m: [35m2[39m,
+      [34morganization_id[39m: [35m1[39m,
+      [34mname[39m: [32m"[39m[32mnavratri[39m[32m"[39m,
+      [34mtype[39m: [32m"[39m[32mfestival[39m[32m"[39m,
+      [34mdescription[39m: [32m"[39m[32mnavratri community donation collection[39m[32m"[39m,
+      [34mstart_date[39m: [32m"[39m[32m2026-08-25[39m[32m"[39m,
+      [34mend_date[39m: [32m"[39m[32m2026-09-05[39m[32m"[39m,
+      [34mtarget_amount[39m: [32m"[39m[32m200000.00[39m[32m"[39m,
+      [34mstatus[39m: [32m"[39m[32mactive[39m[32m"[39m,
+      [34mcreated_by[39m: [35m1[39m,
+      [34mcreated_at[39m: [32m"[39m[32m2026-08-19 10:43:37[39m[32m"[39m,
+      [34mupdated_at[39m: [32m"[39m[32m2026-08-19 10:45:52[39m[32m"[39m,
+      [34mdeleted_at[39m: [36mnull[39m,
+    },
+    [34m"[39m[34mtotal_donation[39m[34m"[39m => [35m1502.0[39m,
+    [34m"[39m[34mtotal_donations[39m[34m"[39m => [35m2[39m,
+    [34m"[39m[34mtotal_households[39m[34m"[39m => [35m1[39m,
+    [34m"[39m[34mtarget_amount[39m[34m"[39m => [35m200000.0[39m,
+    [34m"[39m[34mremaining_amount[39m[34m"[39m => [35m198498.0[39m,
+    [34m"[39m[34mcollection_percentage[39m[34m"[39m => [35m0.75[39m,
+  ]

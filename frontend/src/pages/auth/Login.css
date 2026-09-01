@@ -1,0 +1,136 @@
+.login-page {
+  min-height: 100vh;
+  background: linear-gradient(
+    135deg,
+    #0f172a 0%,
+    #1e293b 40%,
+    #2563eb 100%
+  );
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+  padding: 20px;
+}
+
+.login-overlay {
+  position: absolute;
+  width: 500px;
+  height: 500px;
+  background: rgba(59, 130, 246, 0.2);
+  filter: blur(150px);
+  border-radius: 50%;
+  top: -100px;
+  right: -100px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 450px;
+  padding: 40px;
+  border-radius: 24px !important;
+  backdrop-filter: blur(25px);
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: white !important;
+  z-index: 2;
+}
+
+.login-logo {
+  width: 80px;
+  height: 80px;
+  margin: auto;
+  border-radius: 20px;
+  background: linear-gradient(
+    135deg,
+    #3b82f6,
+    #06b6d4
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+}
+
+.login-title {
+  text-align: center;
+  font-weight: 700 !important;
+  margin-top: 20px !important;
+  color: white;
+}
+
+.login-subtitle {
+  text-align: center;
+  margin-bottom: 25px !important;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.login-card .MuiTextField-root {
+  margin-bottom: 18px;
+}
+
+.login-card .MuiOutlinedInput-root {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  color: white;
+}
+
+.login-card .MuiOutlinedInput-root fieldset {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.login-card .MuiOutlinedInput-root:hover fieldset {
+  border-color: #60a5fa;
+}
+
+.login-card .MuiOutlinedInput-root.Mui-focused fieldset {
+  border-color: #3b82f6;
+}
+
+.login-card .MuiInputLabel-root {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.login-card .MuiInputBase-input {
+  color: white;
+}
+
+.login-card .MuiSvgIcon-root {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.login-btn {
+  margin-top: 15px !important;
+  height: 55px;
+  border-radius: 14px !important;
+  text-transform: none !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  background: linear-gradient(
+    135deg,
+    #2563eb,
+    #06b6d4
+  ) !important;
+  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.35) !important;
+}
+
+.login-btn:hover {
+  transform: translateY(-2px);
+  transition: 0.3s;
+}
+
+@media (max-width: 600px) {
+  .login-card {
+    padding: 25px;
+  }
+
+  .login-title {
+    font-size: 28px !important;
+  }
+
+  .login-logo {
+    width: 65px;
+    height: 65px;
+  }
+}
