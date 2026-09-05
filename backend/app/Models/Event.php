@@ -58,11 +58,38 @@ class Event extends Model
     );
 }
 
-public function expenses(): HasMany
-{
-    return $this->hasMany(
-        Expense::class
-    );
-}
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(
+            Expense::class
+        );
+    }
 
+    /**
+     * Get dynamic status based on start_date and end_date.
+     */
+    public function getStatusAttribute($value): string
+    {
+        if ($value === 'cancelled') {
+            return 'cancelled';
+        }
+
+        $today = now()->toDateString();
+        $startDate = $this->start_date ? $this->start_date->toDateString() : null;
+        $endDate = $this->end_date ? $this->end_date->toDateString() : null;
+
+        if ($endDate && $today > $endDate) {
+            return 'completed';
+        }
+
+        if ($startDate && $today >= $startDate) {
+            return 'active';
+        }
+
+        if ($startDate && $today < $startDate) {
+            return 'draft';
+        }
+
+        return $value ?: 'active';
+    }
 }

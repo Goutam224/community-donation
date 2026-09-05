@@ -476,6 +476,27 @@ export default function DonationList() {
                 <HistoryIcon fontSize="small" />
               </IconButton>
             </Tooltip>
+
+            {can("donations.delete") && (
+              <Tooltip title={isHindi ? "चंदा रसीद हटाएं" : "Delete Donation"}>
+                <IconButton
+                  size="small"
+                  color="error"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDeleteTarget(params.row);
+                  }}
+                  sx={{
+                    border: "1px solid",
+                    borderColor: "error.light",
+                    borderRadius: radius.sm,
+                    p: 0.5,
+                  }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
           </Stack>
         );
       },

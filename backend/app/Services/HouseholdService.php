@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Donation;
 use App\Models\Household;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +57,21 @@ class HouseholdService
                 $organizationId,
                 $data
             ) {
+                // If a soft-deleted household exists with this mobile number, release its mobile
+                if (!empty($data['mobile'])) {
+                    $trashed = Household::onlyTrashed()
+                        ->where('organization_id', $organizationId)
+                        ->where('mobile', $data['mobile'])
+                        ->first();
+                    if ($trashed) {
+                        $trashed->mobile = "{$trashed->mobile}-DEL-{$trashed->id}-" . time();
+                        if ($trashed->alternate_mobile && !str_contains($trashed->alternate_mobile, '-DEL-')) {
+                            $trashed->alternate_mobile = "{$trashed->alternate_mobile}-DEL-{$trashed->id}-" . time();
+                        }
+                        $trashed->saveQuietly();
+                    }
+                }
+
                 // Never trust organization_id
                 // from the frontend.
                 $data['organization_id'] = $organizationId;
@@ -115,6 +131,20 @@ class HouseholdService
                 // through this API.
                 unset($data['organization_id']);
 
+                if (!empty($data['mobile']) && $data['mobile'] !== $household->mobile) {
+                    $trashed = Household::onlyTrashed()
+                        ->where('organization_id', $organizationId)
+                        ->where('mobile', $data['mobile'])
+                        ->first();
+                    if ($trashed) {
+                        $trashed->mobile = "{$trashed->mobile}-DEL-{$trashed->id}-" . time();
+                        if ($trashed->alternate_mobile && !str_contains($trashed->alternate_mobile, '-DEL-')) {
+                            $trashed->alternate_mobile = "{$trashed->alternate_mobile}-DEL-{$trashed->id}-" . time();
+                        }
+                        $trashed->saveQuietly();
+                    }
+                }
+
                 $household->update($data);
 
                 return $household->fresh();
@@ -123,7 +153,7 @@ class HouseholdService
     }
 
     /**
-     * Soft delete a household.
+     * Soft delete a household and cascade soft-delete all its donations and payments.
      */
     public function delete(
         int $organizationId,
@@ -137,8 +167,50 @@ class HouseholdService
         }
 
         DB::transaction(
-            function () use ($household) {
+            function () use ($organizationId, $household) {
+                // 1. Fetch and cascade soft-delete all donations of this household
+                $donations = Donation::where('organization_id', $organizationId)
+                    ->where('household_id', $household->id)
+                    ->get();
+
+                $affectedCollectorIds = [];
+
+                foreach ($donations as $donation) {
+                    if ($donation->collected_by) {
+                        $affectedCollectorIds[] = (int) $donation->collected_by;
+                    }
+
+                    // Cascade soft-delete all installment payments
+                    $donation->payments()->delete();
+
+                    // Release receipt number uniqueness
+                    $originalReceipt = $donation->receipt_number;
+                    if (!str_contains($originalReceipt, '-DEL-')) {
+                        $donation->receipt_number = "{$originalReceipt}-DEL-" . time() . '-' . rand(100, 999);
+                    }
+                    $donation->status = 'cancelled';
+                    $donation->save();
+
+                    // Soft delete donation
+                    $donation->delete();
+                }
+
+                // 2. Release mobile uniqueness on household and soft delete the household record
+                $originalMobile = $household->mobile;
+                if ($originalMobile && !str_contains($originalMobile, '-DEL-')) {
+                    $household->mobile = "{$originalMobile}-DEL-{$household->id}-" . time();
+                }
+                if ($household->alternate_mobile && !str_contains($household->alternate_mobile, '-DEL-')) {
+                    $household->alternate_mobile = "{$household->alternate_mobile}-DEL-{$household->id}-" . time();
+                }
+                $household->saveQuietly();
                 $household->delete();
+
+                // 3. Synchronize handovers for all affected collectors so orphan handovers are soft-deleted
+                $handoverService = app(CashHandoverService::class);
+                foreach (array_unique($affectedCollectorIds) as $cId) {
+                    $handoverService->syncCollectorHandovers($organizationId, $cId);
+                }
             }
         );
     }

@@ -9,12 +9,90 @@ use Illuminate\Support\Facades\DB;
 class EventService
 {
     /**
+     * Automatically synchronize event statuses based on start_date and end_date.
+     */
+    public static function syncStatuses(int $organizationId): void
+    {
+        $today = now()->toDateString();
+
+        // 1. Mark past/ended events as completed (where end_date < today and not cancelled)
+        Event::where('organization_id', $organizationId)
+            ->where('status', '!=', 'cancelled')
+            ->whereNotNull('end_date')
+            ->where('end_date', '<', $today)
+            ->where('status', '!=', 'completed')
+            ->update(['status' => 'completed']);
+
+        // 2. Mark active events (where start_date <= today and (end_date >= today or end_date is null))
+        Event::where('organization_id', $organizationId)
+            ->where('status', '!=', 'cancelled')
+            ->where('status', '!=', 'active')
+            ->where(function ($q) use ($today) {
+                $q->where(function ($sub) use ($today) {
+                    $sub->whereNotNull('start_date')
+                        ->where('start_date', '<=', $today)
+                        ->where(function ($e) use ($today) {
+                            $e->whereNull('end_date')
+                                ->orWhere('end_date', '>=', $today);
+                        });
+                })->orWhere(function ($sub) use ($today) {
+                    $sub->whereNull('start_date')
+                        ->whereNotNull('end_date')
+                        ->where('end_date', '>=', $today);
+                });
+            })
+            ->update(['status' => 'active']);
+
+        // 3. Mark future events as draft (where start_date > today)
+        Event::where('organization_id', $organizationId)
+            ->where('status', '!=', 'cancelled')
+            ->whereNotNull('start_date')
+            ->where('start_date', '>', $today)
+            ->where('status', '!=', 'draft')
+            ->update(['status' => 'draft']);
+    }
+
+    /**
+     * Calculate event status dynamically based on dates.
+     */
+    public static function calculateStatus(?string $startDate, ?string $endDate, ?string $currentStatus = null): string
+    {
+        if ($currentStatus === 'cancelled') {
+            return 'cancelled';
+        }
+
+        $today = now()->toDateString();
+        $start = !empty($startDate) ? substr($startDate, 0, 10) : null;
+        $end = !empty($endDate) ? substr($endDate, 0, 10) : null;
+
+        if ($end && $today > $end) {
+            return 'completed';
+        }
+
+        if ($start) {
+            if ($today >= $start) {
+                return 'active';
+            } else {
+                return 'draft';
+            }
+        }
+
+        if ($end && $today <= $end) {
+            return 'active';
+        }
+
+        return $currentStatus ?: 'active';
+    }
+
+    /**
      * Get events belonging to the organization.
      */
     public function list(
         int $organizationId,
         array $filters = []
     ): LengthAwarePaginator {
+        self::syncStatuses($organizationId);
+
         $query = Event::where(
             'organization_id',
             $organizationId
@@ -79,8 +157,12 @@ class EventService
                 // Automatically record who created it.
                 $data['created_by'] = $userId;
 
-                // Set default status if not provided.
-                $data['status'] = $data['status'] ?? 'draft';
+                // Set status automatically based on dates if not explicitly cancelled
+                $data['status'] = self::calculateStatus(
+                    $data['start_date'] ?? null,
+                    $data['end_date'] ?? null,
+                    $data['status'] ?? null
+                );
 
                 return Event::create($data);
             }
@@ -95,6 +177,8 @@ class EventService
         int $organizationId,
         int $id
     ): Event {
+        self::syncStatuses($organizationId);
+
         return Event::where(
             'organization_id',
             $organizationId
@@ -129,6 +213,13 @@ class EventService
                     $data['organization_id'],
                     $data['created_by']
                 );
+
+                // Auto-calculate status based on updated or existing dates
+                $startDate = array_key_exists('start_date', $data) ? $data['start_date'] : ($event->start_date?->toDateString());
+                $endDate = array_key_exists('end_date', $data) ? $data['end_date'] : ($event->end_date?->toDateString());
+                $newStatus = $data['status'] ?? $event->status;
+
+                $data['status'] = self::calculateStatus($startDate, $endDate, $newStatus);
 
                 $event->update($data);
 

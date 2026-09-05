@@ -159,6 +159,18 @@ class CashHandoverService
             $user = $users->get($userId);
             $collected = (float) ($cashPayments->get($userId)->total_cash_collected ?? 0);
             $handedOver = (float) ($cashHandovers->get($userId)->total_cash_handed_over ?? 0);
+
+            // If collector has no collections left, sync/remove orphan handovers
+            if ($collected <= 0.001 && $handedOver > 0) {
+                $this->syncCollectorHandovers($organizationId, $userId);
+                $handedOver = 0.0;
+            }
+
+            // Only list collectors who have collections or active balance
+            if ($collected <= 0.001 && $handedOver <= 0.001) {
+                continue;
+            }
+
             $inHand = max(0.0, $collected - $handedOver);
 
             $status = 'no_cash';
@@ -197,5 +209,61 @@ class CashHandoverService
             'overall_total_cash_in_hand' => $overallInHand,
             'collectors' => $collectors,
         ];
+    }
+
+    /**
+     * Synchronize and clean up orphan or excess handovers when donations/households are deleted.
+     */
+    public function syncCollectorHandovers(int $organizationId, int $collectorId): void
+    {
+        $totalCollected = (float) DonationPayment::query()
+            ->where('organization_id', $organizationId)
+            ->where('collected_by', $collectorId)
+            ->where('payment_method', 'cash')
+            ->sum('amount');
+
+        // If total collected is 0, soft-delete all handovers for this collector
+        if ($totalCollected <= 0.001) {
+            CashHandover::query()
+                ->where('organization_id', $organizationId)
+                ->where('collector_id', $collectorId)
+                ->delete();
+            return;
+        }
+
+        // If total handed over exceeds total active collections, soft-delete excess handovers
+        $handovers = CashHandover::query()
+            ->where('organization_id', $organizationId)
+            ->where('collector_id', $collectorId)
+            ->orderBy('id', 'desc')
+            ->get();
+
+        $currentHandedOver = (float) $handovers->sum('amount');
+        if ($currentHandedOver > ($totalCollected + 0.001)) {
+            $excess = $currentHandedOver - $totalCollected;
+            foreach ($handovers as $h) {
+                if ($excess <= 0.001) break;
+                if ($h->amount <= $excess) {
+                    $excess -= $h->amount;
+                    $h->delete();
+                } else {
+                    $h->amount -= $excess;
+                    $h->save();
+                    $excess = 0;
+                }
+            }
+        }
+    }
+
+    /**
+     * Delete an individual handover record.
+     */
+    public function deleteHandover(int $organizationId, int $handoverId): void
+    {
+        $handover = CashHandover::query()
+            ->where('organization_id', $organizationId)
+            ->findOrFail($handoverId);
+
+        $handover->delete();
     }
 }

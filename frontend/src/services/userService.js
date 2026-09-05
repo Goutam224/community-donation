@@ -31,7 +31,12 @@ export const getPermissionsCatalogApi = async () => {
 };
 
 export const updateUserPermissionsApi = async (id, permissions) => {
-  const response = await api.put(`/users/${id}/permissions`, { permissions });
+  const permArray = Array.isArray(permissions)
+    ? permissions
+    : Array.isArray(permissions?.permissions)
+    ? permissions.permissions
+    : [];
+  const response = await api.put(`/users/${id}/permissions`, { permissions: permArray });
   return response.data;
 };
 

@@ -75,10 +75,9 @@ export default function UserPermissionsDialog({ open, onClose, user, onSaved }) 
     }
   };
 
-  const isSuperAdmin = user?.role === "super_admin" || user?.role === "admin";
+  const isSuperAdmin = user?.role === "super_admin";
 
   const handleToggle = (permKey) => {
-    if (isSuperAdmin) return;
     setSelectedPermissions((prev) =>
       prev.includes(permKey)
         ? prev.filter((k) => k !== permKey)
@@ -87,7 +86,6 @@ export default function UserPermissionsDialog({ open, onClose, user, onSaved }) 
   };
 
   const handleToggleModule = (moduleKey, allModuleKeys) => {
-    if (isSuperAdmin) return;
     const allSelected = allModuleKeys.every((k) => selectedPermissions.includes(k));
     if (allSelected) {
       setSelectedPermissions((prev) => prev.filter((k) => !allModuleKeys.includes(k)));
@@ -111,9 +109,7 @@ export default function UserPermissionsDialog({ open, onClose, user, onSaved }) 
     if (!user) return;
     setSaving(true);
     try {
-      await updateUserPermissionsApi(user.id, {
-        permissions: selectedPermissions,
-      });
+      await updateUserPermissionsApi(user.id, selectedPermissions);
       toast.success(
         isHindi
           ? "अनुमतियां सफलतापूर्वक अपडेट कर दी गईं!"
@@ -224,36 +220,33 @@ export default function UserPermissionsDialog({ open, onClose, user, onSaved }) 
 
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
             <StatusBadge status={user.role || "collector"} />
-            {!isSuperAdmin && (
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<RestartAltIcon fontSize="small" />}
-                onClick={handleResetDefaults}
-                sx={{ textTransform: "none", borderRadius: 2, fontSize: "0.75rem", py: 0.4 }}
-              >
-                {isHindi ? "डिफ़ॉल्ट सेट करें" : "Reset Defaults"}
-              </Button>
-            )}
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<RestartAltIcon fontSize="small" />}
+              onClick={handleResetDefaults}
+              sx={{ textTransform: "none", borderRadius: 2, fontSize: "0.75rem", py: 0.4 }}
+            >
+              {isHindi ? "डिफ़ॉल्ट सेट करें" : "Reset Defaults"}
+            </Button>
           </Stack>
         </Box>
 
         {isSuperAdmin && (
-          <Alert severity="info" icon={<CheckCircleIcon />} sx={{ borderRadius: 2.5, mb: 2 }}>
+          <Alert severity="info" icon={<SecurityIcon />} sx={{ borderRadius: 2.5, mb: 2 }}>
             <Typography variant="subtitle2" fontWeight={800}>
-              {isHindi ? "पूर्ण प्रशासनिक अधिकार (Super Admin)" : "Full Administrator Rights"}
+              {isHindi ? "मुख्य व्यवस्थापक अधिकार नियंत्रण (Super Admin)" : "Super Administrator Access Control"}
             </Typography>
             <Typography variant="body2">
               {isHindi
-                ? "यह कार्यकर्ता मुख्य व्यवस्थापक है और इसके पास सभी सिस्टम फीचर्स के पूर्ण अधिकार स्वतः हैं।"
-                : "This user is an administrator and automatically has full access across all operations."}
+                ? "मुख्य व्यवस्थापक के पास सभी अधिकार स्वतः प्राप्त हैं। आप यहां से डिलीट अनुमतियां सक्षम अथवा अक्षम कर सकते हैं ताकि अनजाने में डेटा डिलीट न हो।"
+                : "Super Administrator has full access by default. You can enable or disable delete permissions below to prevent accidental data loss."}
             </Typography>
           </Alert>
         )}
 
         {/* Modules & Granular Checkboxes */}
-        {!isSuperAdmin && (
-          <Stack spacing={2}>
+        <Stack spacing={2}>
             {catalog.map((module) => {
               const permEntries = Object.entries(module.permissions || {});
               const allKeys = permEntries.map(([k]) => k);
@@ -361,35 +354,28 @@ export default function UserPermissionsDialog({ open, onClose, user, onSaved }) 
               );
             })}
           </Stack>
-        )}
       </DialogContent>
 
       <Divider />
 
       <DialogActions sx={{ p: { xs: 1.5, sm: 2 }, justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}>
         <Typography variant="caption" color="text.secondary">
-          {isSuperAdmin
-            ? isHindi
-              ? "पूर्ण अधिकार सक्रिय"
-              : "Full permissions active"
-            : `${selectedPermissions.length} ${isHindi ? "अधिकार सक्रिय" : "permissions granted"}`}
+          {`${selectedPermissions.length} ${isHindi ? "अधिकार सक्रिय" : "permissions active"}`}
         </Typography>
 
         <Stack direction="row" spacing={1.5}>
           <AppButton variant="secondary" size="small" onClick={onClose}>
             {t("common.cancel", "Cancel")}
           </AppButton>
-          {!isSuperAdmin && (
-            <AppButton
-              variant="gradient"
-              size="small"
-              startIcon={<SaveIcon />}
-              loading={saving}
-              onClick={handleSave}
-            >
-              {isHindi ? "अधिकार सुरक्षित करें" : "Save Permissions"}
-            </AppButton>
-          )}
+          <AppButton
+            variant="gradient"
+            size="small"
+            startIcon={<SaveIcon />}
+            loading={saving}
+            onClick={handleSave}
+          >
+            {isHindi ? "अधिकार सुरक्षित करें" : "Save Permissions"}
+          </AppButton>
         </Stack>
       </DialogActions>
     </Dialog>

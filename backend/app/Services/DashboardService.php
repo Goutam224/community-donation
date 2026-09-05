@@ -13,6 +13,7 @@ class DashboardService
         int $organizationId,
         int $year
     ): array {
+        EventService::syncStatuses($organizationId);
         /*
         |--------------------------------------------------------------------------
         | Donation Query

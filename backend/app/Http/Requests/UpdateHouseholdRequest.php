@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateHouseholdRequest extends FormRequest
 {
@@ -13,6 +14,8 @@ class UpdateHouseholdRequest extends FormRequest
 
     public function rules(): array
     {
+        $householdId = $this->route('id');
+
         return [
             'house_number' => [
                 'sometimes',
@@ -31,6 +34,15 @@ class UpdateHouseholdRequest extends FormRequest
                 'sometimes',
                 'string',
                 'max:20',
+                Rule::unique('households', 'mobile')
+                    ->where(function ($query) {
+                        return $query->where(
+                            'organization_id',
+                            $this->user()->organization_id
+                        );
+                    })
+                    ->ignore($householdId)
+                    ->withoutTrashed(),
             ],
 
             'alternate_mobile' => [

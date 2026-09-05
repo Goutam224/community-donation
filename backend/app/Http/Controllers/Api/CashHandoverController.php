@@ -81,4 +81,27 @@ class CashHandoverController extends Controller
             'data' => $summary,
         ]);
     }
+
+    /**
+     * Delete a cash handover transaction.
+     */
+    public function destroy(Request $request, $id): JsonResponse
+    {
+        $user = $request->user();
+
+        if (!$user->isSuperAdmin() && !$user->hasPermission('daily_collection.handover')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'You do not have permission to delete cash handovers.',
+            ], 403);
+        }
+
+        $orgId = $user->organization_id;
+        $this->handoverService->deleteHandover($orgId, (int) $id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Cash handover deleted successfully',
+        ]);
+    }
 }

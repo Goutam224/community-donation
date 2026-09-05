@@ -14,3 +14,8 @@ export const getCollectorsCashSummaryApi = async () => {
   const response = await api.get("/cash-handovers/collectors-summary");
   return response.data;
 };
+
+export const deleteCashHandoverApi = async (id) => {
+  const response = await api.delete(`/cash-handovers/${id}`);
+  return response.data;
+};

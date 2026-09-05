@@ -22,13 +22,37 @@ export default function StatusBadge({
     displayLabel: label || status,
   };
 
-  if (["active", "completed", "paid", "success", "approved"].includes(norm)) {
+  if (["active", "paid", "success", "approved"].includes(norm)) {
     config = {
       color: colors.success.main,
       bg: colors.success.bg,
       border: colors.success.border,
       text: colors.success.main,
-      displayLabel: label || (norm === "active" ? (isHindi ? "सक्रिय" : "Active") : (isHindi ? "पूर्ण" : "Completed")),
+      displayLabel: label || (norm === "paid" ? (isHindi ? "भुगतान किया" : "Paid") : (isHindi ? "सक्रिय" : "Active")),
+    };
+  } else if (["completed", "ended", "closed"].includes(norm)) {
+    config = {
+      color: "#64748B",
+      bg: "rgba(100, 116, 139, 0.12)",
+      border: "rgba(100, 116, 139, 0.28)",
+      text: "#334155",
+      displayLabel: label || (isHindi ? "समाप्त" : "Ended"),
+    };
+  } else if (["draft"].includes(norm)) {
+    config = {
+      color: colors.warning.main,
+      bg: colors.warning.bg,
+      border: colors.warning.border,
+      text: colors.warning.main,
+      displayLabel: label || (isHindi ? "प्रारूप" : "Draft"),
+    };
+  } else if (["upcoming"].includes(norm)) {
+    config = {
+      color: colors.info.main,
+      bg: colors.info.bg,
+      border: colors.info.border,
+      text: colors.info.main,
+      displayLabel: label || (isHindi ? "आगामी" : "Upcoming"),
     };
   } else if (["pending", "processing", "review"].includes(norm)) {
     config = {

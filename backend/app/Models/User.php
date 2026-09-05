@@ -158,11 +158,13 @@ class User extends Authenticatable
     /**
      * Get default permissions for a base role.
      */
+    /**
+     * Get default permissions for a base role.
+     */
     public static function getDefaultPermissionsForRole(string $role): array
     {
         switch ($role) {
             case 'super_admin':
-            case 'admin':
                 $all = [];
                 foreach (self::PERMISSIONS_CATALOGUE as $mod) {
                     foreach (array_keys($mod['permissions']) as $perm) {
@@ -170,6 +172,20 @@ class User extends Authenticatable
                     }
                 }
                 return $all;
+
+            case 'admin':
+                // Admin has full view/create/edit access by default,
+                // but DELETION permissions are disabled by default to prevent accidental data loss!
+                // Super Admin / Admin can explicitly grant delete permissions per user in Roles & Permissions.
+                $adminPerms = [];
+                foreach (self::PERMISSIONS_CATALOGUE as $mod) {
+                    foreach (array_keys($mod['permissions']) as $perm) {
+                        if (!str_ends_with($perm, '.delete')) {
+                            $adminPerms[] = $perm;
+                        }
+                    }
+                }
+                return $adminPerms;
 
             case 'treasurer':
                 return [
@@ -212,14 +228,11 @@ class User extends Authenticatable
      */
     public function getEffectivePermissionsAttribute(): array
     {
-        if ($this->isAdmin()) {
-            return self::getDefaultPermissionsForRole('super_admin');
+        if ($this->permissions !== null && is_array($this->permissions)) {
+            return array_values(array_unique($this->permissions));
         }
 
-        $defaultPerms = self::getDefaultPermissionsForRole($this->role ?? 'collector');
-        $customPerms = is_array($this->permissions) ? $this->permissions : [];
-
-        return array_values(array_unique(array_merge($defaultPerms, $customPerms)));
+        return self::getDefaultPermissionsForRole($this->role ?? 'collector');
     }
 
     /**
@@ -227,8 +240,25 @@ class User extends Authenticatable
      */
     public function hasPermission(string $permission): bool
     {
+        // 1. If checking a deletion permission:
+        if (str_ends_with($permission, '.delete')) {
+            // Check if explicitly granted in custom permissions array
+            if ($this->permissions !== null && is_array($this->permissions)) {
+                return in_array($permission, $this->permissions, true);
+            }
+            // By default, deletion is disabled for safety to prevent accidental data loss
+            return false;
+        }
+
+        // 2. For non-delete permissions:
+        // Super Admin and Admin have full operational access (view, create, edit, manage)
         if ($this->isAdmin()) {
             return true;
+        }
+
+        // 3. For other roles (collector, treasurer, viewer) or explicit permissions:
+        if ($this->permissions !== null && is_array($this->permissions)) {
+            return in_array($permission, $this->permissions, true);
         }
 
         return in_array($permission, $this->effective_permissions, true);

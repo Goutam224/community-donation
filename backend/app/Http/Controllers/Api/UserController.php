@@ -109,6 +109,15 @@ class UserController extends Controller
         Request $request,
         $id
     ): JsonResponse {
+        $permissions = $request->input('permissions');
+
+        // Defensive normalization: if caller passed { permissions: { permissions: [...] } }
+        if (is_array($permissions) && isset($permissions['permissions']) && is_array($permissions['permissions'])) {
+            $permissions = $permissions['permissions'];
+        }
+
+        $request->merge(['permissions' => $permissions]);
+
         $validated = $request->validate([
             'permissions' => ['required', 'array'],
             'permissions.*' => ['string'],

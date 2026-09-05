@@ -53,7 +53,7 @@ export default function PermissionsManagement() {
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const isSmallMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const { t, isHindi } = useLanguage();
-  const { user: currentUser } = useContext(AuthContext);
+  const { user: currentUser, reloadUser } = useContext(AuthContext);
 
   const [activeTab, setActiveTab] = useState(0); // 0: User Permissions, 1: Roles Matrix
   const [users, setUsers] = useState([]);
@@ -107,8 +107,7 @@ export default function PermissionsManagement() {
   };
 
   const selectedUser = users.find((u) => u.id === selectedUserId) || null;
-  const isSelectedSuperAdmin =
-    selectedUser?.role === "super_admin" || selectedUser?.role === "admin";
+  const isSelectedSuperAdmin = selectedUser?.role === "super_admin";
 
   const handleSelectUser = (u) => {
     setSelectedUserId(u.id);
@@ -122,7 +121,6 @@ export default function PermissionsManagement() {
   };
 
   const handleTogglePermission = (permKey) => {
-    if (isSelectedSuperAdmin) return;
     setSelectedPermissions((prev) =>
       prev.includes(permKey)
         ? prev.filter((k) => k !== permKey)
@@ -131,7 +129,6 @@ export default function PermissionsManagement() {
   };
 
   const handleToggleModule = (moduleKey, allModuleKeys) => {
-    if (isSelectedSuperAdmin) return;
     const allSelected = allModuleKeys.every((k) => selectedPermissions.includes(k));
     if (allSelected) {
       setSelectedPermissions((prev) => prev.filter((k) => !allModuleKeys.includes(k)));
@@ -156,9 +153,7 @@ export default function PermissionsManagement() {
     if (!selectedUser) return;
     setSaving(true);
     try {
-      await updateUserPermissionsApi(selectedUser.id, {
-        permissions: selectedPermissions,
-      });
+      await updateUserPermissionsApi(selectedUser.id, selectedPermissions);
 
       toast.success(
         isHindi
@@ -174,6 +169,11 @@ export default function PermissionsManagement() {
             : u
         )
       );
+
+      // If current logged-in admin updated their own permissions, reload session immediately
+      if (selectedUser.id === currentUser?.id && reloadUser) {
+        reloadUser();
+      }
     } catch (err) {
       console.error(err);
       toast.error(
@@ -607,46 +607,43 @@ export default function PermissionsManagement() {
                   headerBorder
                   action={
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ width: { xs: "100%", sm: "auto" }, mt: { xs: 1, sm: 0 } }}>
-                      {!isSelectedSuperAdmin && (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          startIcon={<RestartAltIcon fontSize="small" />}
-                          onClick={handleResetToRoleDefaults}
-                          fullWidth={isSmallMobile}
-                          sx={{ textTransform: "none", borderRadius: radius.sm, fontSize: "0.8rem" }}
-                        >
-                          {isHindi ? "डिफ़ॉल्ट रीसेट" : "Reset Defaults"}
-                        </Button>
-                      )}
-                      {!isSelectedSuperAdmin && (
-                        <AppButton
-                          variant="gradient"
-                          size="small"
-                          startIcon={<SaveIcon />}
-                          loading={saving}
-                          fullWidth={isSmallMobile}
-                          onClick={handleSaveUserPermissions}
-                        >
-                          {isHindi ? "सुरक्षित करें" : "Save Changes"}
-                        </AppButton>
-                      )}
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<RestartAltIcon fontSize="small" />}
+                        onClick={handleResetToRoleDefaults}
+                        fullWidth={isSmallMobile}
+                        sx={{ textTransform: "none", borderRadius: radius.sm, fontSize: "0.8rem" }}
+                      >
+                        {isHindi ? "डिफ़ॉल्ट रीसेट" : "Reset Defaults"}
+                      </Button>
+                      <AppButton
+                        variant="gradient"
+                        size="small"
+                        startIcon={<SaveIcon />}
+                        loading={saving}
+                        fullWidth={isSmallMobile}
+                        onClick={handleSaveUserPermissions}
+                      >
+                        {isHindi ? "सुरक्षित करें" : "Save Changes"}
+                      </AppButton>
                     </Stack>
                   }
                 >
-                  {isSelectedSuperAdmin ? (
-                    <Alert severity="info" icon={<CheckCircleIcon />} sx={{ borderRadius: radius.md, mb: 2 }}>
+                  {isSelectedSuperAdmin && (
+                    <Alert severity="info" icon={<SecurityIcon />} sx={{ borderRadius: radius.md, mb: 2 }}>
                       <Typography variant="subtitle2" fontWeight={800}>
-                        {isHindi ? "पूर्ण प्रशासनिक अधिकार (Super Admin)" : "Unrestricted Administrator"}
+                        {isHindi ? "मुख्य व्यवस्थापक अधिकार नियंत्रण (Super Admin)" : "Super Administrator Access Control"}
                       </Typography>
                       <Typography variant="body2" sx={{ mt: 0.5 }}>
                         {isHindi
-                          ? "यह कार्यकर्ता मुख्य व्यवस्थापक है। इनके पास सभी मॉड्यूल्स, रसीद, खर्च, परिवार व यूजर सेटिंग्स के पूर्ण अधिकार स्वतः प्राप्त हैं।"
-                          : "This user is a Super Administrator and holds unrestricted access across all system features."}
+                          ? "मुख्य व्यवस्थापक के पास सभी अधिकार स्वतः प्राप्त हैं। आप यहां से डिलीट अनुमतियां सक्षम अथवा अक्षम कर सकते हैं ताकि अनजाने में डेटा डिलीट न हो।"
+                          : "Super Administrator has full privileges by default. You can enable or disable delete permissions below to prevent accidental data loss."}
                       </Typography>
                     </Alert>
-                  ) : (
-                    <Stack spacing={2.2}>
+                  )}
+
+                  <Stack spacing={2.2}>
                       {catalog.map((module) => {
                         const permEntries = Object.entries(module.permissions || {});
                         const allKeys = permEntries.map(([k]) => k);
@@ -767,7 +764,6 @@ export default function PermissionsManagement() {
                         </AppButton>
                       </Box>
                     </Stack>
-                  )}
                 </AppCard>
               ) : (
                 <AppCard>

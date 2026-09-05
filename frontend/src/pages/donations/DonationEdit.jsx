@@ -7,6 +7,8 @@ import {
   MenuItem,
   CircularProgress,
   Typography,
+  FormControlLabel,
+  Checkbox,
 } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import HomeIcon from "@mui/icons-material/Home";
@@ -42,12 +44,14 @@ export default function DonationEdit() {
   const [loading, setLoading] = useState(false);
 
   const [donationData, setDonationData] = useState(null);
+  const [isFullPayment, setIsFullPayment] = useState(true);
 
   // Controlled form state
   const [formData, setFormData] = useState({
     household_id: "",
     event_id: "",
     amount: "", // Total Pledged
+    paid_amount: "", // Actual Paid
     payment_method: "cash",
     donated_at: "",
     notes: "",
@@ -88,11 +92,15 @@ export default function DonationEdit() {
       setEvents(Array.isArray(eList) ? eList : []);
 
       const pledged = donation?.pledged_amount ?? donation?.amount ?? "";
+      const paid = donation?.paid_amount !== undefined && donation?.paid_amount !== null ? String(donation.paid_amount) : String(pledged);
+      const isFull = donation?.payment_status === "paid" || Number(paid) >= Number(pledged);
+      setIsFullPayment(isFull);
 
       setFormData({
         household_id: donation?.household_id ? String(donation.household_id) : "",
         event_id: donation?.event_id ? String(donation.event_id) : "",
         amount: pledged !== undefined ? String(pledged) : "",
+        paid_amount: paid !== undefined ? String(paid) : "",
         payment_method: donation?.payment_method || "cash",
         donated_at: formattedDate,
         notes: donation?.notes || "",
@@ -106,14 +114,34 @@ export default function DonationEdit() {
   };
 
   const handleChange = (field) => (e) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: e.target.value,
-    }));
+    const val = e.target.value;
+    if (field === "amount" && isFullPayment) {
+      setFormData((prev) => ({
+        ...prev,
+        amount: val,
+        paid_amount: val,
+      }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        [field]: val,
+      }));
+    }
     if (errors[field]) {
       setErrors((prev) => ({
         ...prev,
         [field]: null,
+      }));
+    }
+  };
+
+  const handleToggleFullPayment = (e) => {
+    const checked = e.target.checked;
+    setIsFullPayment(checked);
+    if (checked) {
+      setFormData((prev) => ({
+        ...prev,
+        paid_amount: prev.amount,
       }));
     }
   };
@@ -125,6 +153,9 @@ export default function DonationEdit() {
     if (!formData.amount || Number(formData.amount) <= 0) {
       errs.amount = "Please enter a valid positive contribution amount";
     }
+    if (!isFullPayment && (formData.paid_amount === "" || Number(formData.paid_amount) < 0)) {
+      errs.paid_amount = "Please enter a valid paid amount (or 0 if unpaid)";
+    }
     return errs;
   };
 
@@ -134,11 +165,15 @@ export default function DonationEdit() {
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
+    const actualAmount = Number(formData.amount);
+    const actualPaid = isFullPayment ? actualAmount : Number(formData.paid_amount || 0);
+
     const payload = {
       household_id: Number(formData.household_id),
       event_id: Number(formData.event_id),
-      amount: Number(formData.amount),
-      pledged_amount: Number(formData.amount),
+      amount: actualAmount,
+      pledged_amount: actualAmount,
+      paid_amount: actualPaid,
       payment_method: formData.payment_method,
       donated_at: formData.donated_at || null,
       notes: formData.notes?.trim() || null,
@@ -147,7 +182,7 @@ export default function DonationEdit() {
     setLoading(true);
     try {
       await updateDonationApi(id, payload);
-      toast.success("Donation record updated successfully!");
+      toast.success(isHindi ? "दान रसीद सफलतापूर्वक अपडेट की गई!" : "Donation record updated successfully!");
       navigate("/donations");
     } catch (error) {
       console.error(error);
@@ -216,7 +251,7 @@ export default function DonationEdit() {
                     {t("donations.collected_amount", "Paid / Collected")}
                   </Typography>
                   <Typography variant="h6" fontWeight={800} color="success.main">
-                    ₹{Number(donationData?.paid_amount || 0).toLocaleString("en-IN")}
+                    ₹{Number(isFullPayment ? formData.amount : (formData.paid_amount || 0)).toLocaleString("en-IN")}
                   </Typography>
                 </Grid>
                 <Grid item xs={6} sm={4}>
@@ -227,12 +262,12 @@ export default function DonationEdit() {
                     variant="h6"
                     fontWeight={800}
                     color={
-                      Math.max(0, Number(formData.amount || 0) - Number(donationData?.paid_amount || 0)) > 0
+                      Math.max(0, Number(formData.amount || 0) - Number(isFullPayment ? formData.amount : (formData.paid_amount || 0))) > 0
                         ? "warning.main"
                         : "text.secondary"
                     }
                   >
-                    ₹{Math.max(0, Number(formData.amount || 0) - Number(donationData?.paid_amount || 0)).toLocaleString("en-IN")}
+                    ₹{Math.max(0, Number(formData.amount || 0) - Number(isFullPayment ? formData.amount : (formData.paid_amount || 0))).toLocaleString("en-IN")}
                   </Typography>
                 </Grid>
               </Grid>
@@ -297,7 +332,7 @@ export default function DonationEdit() {
               <Box sx={{ width: "100%" }}>
                 <AppInput
                   type="number"
-                  label={t("donations.pledged_amount", "Contribution Amount (₹)")}
+                  label={t("donations.pledged_amount", "Total Donation Amount (₹)")}
                   placeholder="e.g. 2500"
                   value={formData.amount}
                   onChange={handleChange("amount")}
@@ -307,7 +342,42 @@ export default function DonationEdit() {
                   startIcon={<CurrencyRupeeIcon fontSize="small" />}
                   inputProps={{ min: 1, step: 10 }}
                 />
+                <Box sx={{ mt: 1 }}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={isFullPayment}
+                        onChange={handleToggleFullPayment}
+                        color="primary"
+                        size="small"
+                      />
+                    }
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        {isHindi ? "पूर्ण भुगतान (पूरी राशि प्राप्त)" : "Full Payment (Entire amount collected)"}
+                      </Typography>
+                    }
+                  />
+                </Box>
               </Box>
+
+              {/* Paid / Collected Amount (if not full) */}
+              {!isFullPayment && (
+                <Box sx={{ width: "100%" }}>
+                  <AppInput
+                    type="number"
+                    label={t("donations.collected_amount", "Collected / Paid Amount (₹)")}
+                    placeholder="e.g. 1000"
+                    value={formData.paid_amount}
+                    onChange={handleChange("paid_amount")}
+                    required
+                    error={!!errors.paid_amount}
+                    helperText={errors.paid_amount || (isHindi ? "आज प्राप्त नकद या ऑनलाइन राशि" : "Amount received in hand or online today")}
+                    startIcon={<CurrencyRupeeIcon fontSize="small" />}
+                    inputProps={{ min: 0, max: Number(formData.amount) || undefined, step: 10 }}
+                  />
+                </Box>
+              )}
 
               {/* Payment Method */}
               <Box sx={{ width: "100%" }}>

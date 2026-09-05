@@ -129,15 +129,28 @@ class DonationService
     ->where('mobile', $data['mobile'])
     ->first();
 
-if (!$household) {
+            if (!$household) {
+                // If a soft-deleted household exists with this mobile number, release its mobile
+                $trashed = Household::onlyTrashed()
+                    ->where('organization_id', $organizationId)
+                    ->where('mobile', $data['mobile'])
+                    ->first();
+                if ($trashed) {
+                    $trashed->mobile = "{$trashed->mobile}-DEL-{$trashed->id}-" . time();
+                    if ($trashed->alternate_mobile && !str_contains($trashed->alternate_mobile, '-DEL-')) {
+                        $trashed->alternate_mobile = "{$trashed->alternate_mobile}-DEL-{$trashed->id}-" . time();
+                    }
+                    $trashed->saveQuietly();
+                }
 
-    $household = Household::create([
-        'organization_id' => $organizationId,
-        'name' => $data['name'],
-        'mobile' => $data['mobile'],
-        'status' => 'active',
-    ]);
-}
+                $household = Household::create([
+                    'organization_id' => $organizationId,
+                    'name' => $data['name'],
+                    'mobile' => $data['mobile'],
+                    'address' => $data['address'] ?? null,
+                    'status' => 'active',
+                ]);
+            }
 
 $data['household_id'] = $household->id;
 
@@ -324,34 +337,85 @@ $data['household_id'] = $household->id;
 
                 /*
                 |--------------------------------------------------------------------------
-                | Update Total Pledged & Adjust Status
+                | Calculate New Pledged & Paid Amounts
                 |--------------------------------------------------------------------------
                 */
-                if (isset($data['pledged_amount']) || isset($data['amount'])) {
-                    $newPledged = isset($data['pledged_amount']) && (float) $data['pledged_amount'] > 0
-                        ? (float) $data['pledged_amount']
-                        : (float) ($data['amount'] ?? $donation->pledged_amount);
+                $oldAmount = (float) $donation->amount;
+                $oldPaid = (float) $donation->paid_amount;
+                $wasFullyPaid = ($donation->payment_status === 'paid' || $oldPaid >= $oldAmount);
 
-                    $currentPaid = (float) $donation->payments()->sum('amount');
-                    if ($currentPaid == 0 && (float) $donation->paid_amount > 0) {
-                        $currentPaid = (float) $donation->paid_amount;
+                $newAmount = isset($data['amount'])
+                    ? (float) $data['amount']
+                    : (isset($data['pledged_amount']) ? (float) $data['pledged_amount'] : $oldAmount);
+
+                $data['amount'] = $newAmount;
+                $data['pledged_amount'] = $newAmount;
+
+                // Determine new paid amount
+                if (isset($data['paid_amount'])) {
+                    $newPaid = min($newAmount, max(0.0, (float) $data['paid_amount']));
+                } elseif ($wasFullyPaid) {
+                    $newPaid = $newAmount;
+                } else {
+                    $newPaid = min($newAmount, $oldPaid);
+                }
+
+                $data['paid_amount'] = $newPaid;
+
+                if ($newPaid <= 0) {
+                    $data['payment_status'] = 'unpaid';
+                } elseif ($newPaid >= $newAmount) {
+                    $data['payment_status'] = 'paid';
+                } else {
+                    $data['payment_status'] = 'partially_paid';
+                }
+
+                /*
+                |--------------------------------------------------------------------------
+                | Synchronize Linked Payment Records in donation_payments table
+                |--------------------------------------------------------------------------
+                */
+                $payments = $donation->payments()->orderBy('id')->get();
+                $newPaymentMethod = $data['payment_method'] ?? $donation->payment_method ?? 'cash';
+                $newPaymentDate = !empty($data['donated_at']) ? $data['donated_at'] : $donation->donated_at;
+
+                if ($payments->isEmpty()) {
+                    if ($newPaid > 0) {
+                        DonationPayment::create([
+                            'organization_id' => $organizationId,
+                            'donation_id' => $donation->id,
+                            'amount' => $newPaid,
+                            'is_initial' => true,
+                            'payment_method' => $newPaymentMethod,
+                            'collected_by' => $donation->collected_by,
+                            'payment_date' => $newPaymentDate,
+                            'reference_number' => $data['reference_number'] ?? null,
+                            'notes' => $newPaid < $newAmount ? 'Initial advance / partial payment' : 'Full donation payment',
+                        ]);
                     }
-
-                    // If user settles pledged down to what was actually paid
-                    if ($newPledged < $currentPaid) {
-                        $newPledged = $currentPaid;
-                    }
-
-                    $data['pledged_amount'] = $newPledged;
-                    $data['amount'] = $newPledged;
-
-                    if ($currentPaid <= 0) {
-                        $data['payment_status'] = 'unpaid';
-                    } elseif ($currentPaid >= $newPledged) {
-                        $data['payment_status'] = 'paid';
+                } elseif ($payments->count() === 1) {
+                    $singlePayment = $payments->first();
+                    if ($newPaid > 0) {
+                        $singlePayment->update([
+                            'amount' => $newPaid,
+                            'payment_method' => $newPaymentMethod,
+                            'payment_date' => $newPaymentDate,
+                            'notes' => $data['notes'] ?? $singlePayment->notes,
+                        ]);
                     } else {
-                        $data['payment_status'] = 'partially_paid';
+                        $singlePayment->delete();
                     }
+                } else {
+                    // Multiple installment payments exist
+                    $initialPayment = $payments->where('is_initial', true)->first() ?? $payments->first();
+                    $otherPaymentsSum = (float) $payments->where('id', '!=', $initialPayment->id)->sum('amount');
+                    $initialNewAmount = max(0.0, round($newPaid - $otherPaymentsSum, 2));
+
+                    $initialPayment->update([
+                        'amount' => $initialNewAmount,
+                        'payment_method' => $newPaymentMethod,
+                        'payment_date' => $newPaymentDate,
+                    ]);
                 }
 
                 unset(
@@ -362,6 +426,12 @@ $data['household_id'] = $household->id;
                 );
 
                 $donation->update($data);
+
+                // Re-sync collector's cash handovers so cash-in-hand is recalculated
+                if ($donation->collected_by) {
+                    $handoverService = app(CashHandoverService::class);
+                    $handoverService->syncCollectorHandovers($organizationId, (int) $donation->collected_by);
+                }
 
                 return $donation
                     ->fresh()
@@ -454,6 +524,12 @@ $data['household_id'] = $household->id;
                     'payment_status' => $status,
                 ]);
 
+                // Re-sync collector's cash handovers so cash-in-hand is recalculated
+                if ($donation->collected_by) {
+                    $handoverService = app(CashHandoverService::class);
+                    $handoverService->syncCollectorHandovers($organizationId, (int) $donation->collected_by);
+                }
+
                 return $donation
                     ->fresh()
                     ->load([
@@ -505,6 +581,12 @@ $data['household_id'] = $household->id;
                     'payment_status' => $status,
                 ]);
 
+                // Re-sync collector's cash handovers so cash-in-hand is recalculated
+                if ($donation->collected_by) {
+                    $handoverService = app(CashHandoverService::class);
+                    $handoverService->syncCollectorHandovers($organizationId, (int) $donation->collected_by);
+                }
+
                 return $donation
                     ->fresh()
                     ->load([
@@ -519,7 +601,8 @@ $data['household_id'] = $household->id;
     }
 
     /**
-     * Soft delete a donation.
+     * Soft delete a donation, cascade soft-deleting its payments,
+     * and releasing its receipt number so future donations will never collide.
      */
     public function delete(
         int $organizationId,
@@ -533,40 +616,63 @@ $data['household_id'] = $household->id;
         }
 
         DB::transaction(
-            function () use ($donation) {
+            function () use ($organizationId, $donation) {
+                $collectorId = $donation->collected_by;
+
+                // 1. Cascade soft-delete all associated payment records
+                $donation->payments()->delete();
+
+                // 2. Rename the receipt number of the deleted record so unique index is freed
+                $originalReceipt = $donation->receipt_number;
+                if (!str_contains($originalReceipt, '-DEL-')) {
+                    $donation->receipt_number = "{$originalReceipt}-DEL-" . time() . '-' . rand(100, 999);
+                }
+                $donation->status = 'cancelled';
+                $donation->save();
+
+                // 3. Soft delete the donation record itself
                 $donation->delete();
+
+                // 4. Synchronize handovers for this collector to remove orphan/excess handovers
+                if ($collectorId) {
+                    app(CashHandoverService::class)->syncCollectorHandovers($organizationId, (int) $collectorId);
+                }
             }
         );
     }
 
     /**
-     * Generate a unique receipt number.
+     * Generate a unique, collision-proof receipt number.
      */
     private function generateReceiptNumber(
         int $organizationId
     ): string {
-        do {
-            $number = Donation::where(
-                'organization_id',
-                $organizationId
-            )->count() + 1;
+        $year = date('Y');
+        $prefix = "DON-{$year}-";
 
-            $receiptNumber =
-                'DON-' .
-                date('Y') .
-                '-' .
-                str_pad(
-                    $number,
-                    6,
-                    '0',
-                    STR_PAD_LEFT
-                );
-        } while (
-            Donation::where(
-                'receipt_number',
-                $receiptNumber
-            )->exists()
-        );
+        // Fetch highest numeric sequence for current year in organization
+        $latestReceipt = Donation::withTrashed()
+            ->where('organization_id', $organizationId)
+            ->where('receipt_number', 'like', "{$prefix}%")
+            ->orderByRaw('CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(receipt_number, "-", 3), "-", -1) AS UNSIGNED) DESC')
+            ->value('receipt_number');
+
+        $nextSeq = 1;
+        if ($latestReceipt && preg_match('/^DON-\d{4}-(\d+)/', $latestReceipt, $matches)) {
+            $nextSeq = ((int) $matches[1]) + 1;
+        }
+
+        // Safety verification: Ensure generated receipt_number does not exist in active OR trashed rows
+        do {
+            $receiptNumber = sprintf("DON-%s-%06d", $year, $nextSeq);
+            $exists = Donation::withTrashed()
+                ->where('receipt_number', $receiptNumber)
+                ->exists();
+
+            if ($exists) {
+                $nextSeq++;
+            }
+        } while ($exists);
 
         return $receiptNumber;
     }

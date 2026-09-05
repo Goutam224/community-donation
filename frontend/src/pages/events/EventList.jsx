@@ -97,12 +97,58 @@ export default function EventList() {
       ),
     },
     {
+      field: "start_date",
+      headerName: isHindi ? "आरंभ तिथि" : "Start Date",
+      width: 140,
+      renderCell: (params) => (
+        <Typography variant="body2" color="text.secondary">
+          {params.value
+            ? new Date(params.value).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })
+            : "—"}
+        </Typography>
+      ),
+    },
+    {
+      field: "end_date",
+      headerName: isHindi ? "समाप्ति तिथि" : "End Date",
+      width: 140,
+      renderCell: (params) => (
+        <Typography variant="body2" color="text.secondary">
+          {params.value
+            ? new Date(params.value).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })
+            : (isHindi ? "जारी" : "Ongoing")}
+        </Typography>
+      ),
+    },
+    {
       field: "status",
       headerName: t("common.status", "Status"),
       width: 130,
-      renderCell: (params) => (
-        <StatusBadge status={params.value || "active"} />
-      ),
+      renderCell: (params) => {
+        const row = params.row || {};
+        let effStatus = row.status || params.value || "active";
+        if (effStatus !== "cancelled") {
+          const today = new Date().toISOString().slice(0, 10);
+          const start = row.start_date ? String(row.start_date).slice(0, 10) : null;
+          const end = row.end_date ? String(row.end_date).slice(0, 10) : null;
+          if (end && today > end) {
+            effStatus = "completed";
+          } else if (start && today >= start) {
+            effStatus = "active";
+          } else if (start && today < start) {
+            effStatus = "draft";
+          }
+        }
+        return <StatusBadge status={effStatus} />;
+      },
     },
   ];
 
@@ -147,7 +193,7 @@ export default function EventList() {
         loading={loading}
         onView={(row) => navigate(`/events/${row.id}`)}
         onEdit={(isAdmin || can("events.manage")) ? (row) => navigate(`/events/${row.id}/edit`) : null}
-        onDelete={(isAdmin || can("events.delete")) ? (row) => setDeleteTarget(row) : null}
+        onDelete={can("events.delete") ? (row) => setDeleteTarget(row) : null}
       />
 
       <ConfirmDialog

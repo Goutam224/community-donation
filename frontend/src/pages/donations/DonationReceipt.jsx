@@ -8,13 +8,10 @@ import {
   Paper,
   IconButton,
   Tooltip,
-  ToggleButton,
-  ToggleButtonGroup,
 } from "@mui/material";
 import PrintIcon from "@mui/icons-material/Print";
 import DownloadIcon from "@mui/icons-material/Download";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import VerifiedIcon from "@mui/icons-material/Verified";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import ImageIcon from "@mui/icons-material/Image";
@@ -355,7 +352,6 @@ export default function DonationReceipt({ isPublic = false }) {
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [generatingImage, setGeneratingImage] = useState(false);
-  const [receiptStyle, setReceiptStyle] = useState("traditional"); // 'traditional' or 'modern'
   const receiptRef = useRef(null);
 
   useEffect(() => {
@@ -638,11 +634,30 @@ export default function DonationReceipt({ isPublic = false }) {
     <Box
       sx={{
         width: "100%",
-        maxWidth: 860,
+        maxWidth: 960,
         mx: "auto",
         pb: { xs: 4, sm: 6 },
       }}
     >
+      {/* Landscape Print Styles */}
+      <style>
+        {`
+          @page {
+            size: landscape;
+            margin: 8mm;
+          }
+          @media print {
+            body {
+              margin: 0 !important;
+              padding: 0 !important;
+              background-color: #FFFDF8 !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          }
+        `}
+      </style>
+
       {/* ── TOP ACTION BAR (Hidden in print) ── */}
       <Box
         sx={{
@@ -653,11 +668,11 @@ export default function DonationReceipt({ isPublic = false }) {
           "@media print": { display: "none" },
         }}
       >
-        {/* Navigation & Style Selector Row */}
+        {/* Navigation Row */}
         <Stack
-          direction={{ xs: "column", sm: "row" }}
+          direction="row"
           justifyContent="space-between"
-          alignItems={{ xs: "stretch", sm: "center" }}
+          alignItems="center"
           spacing={1.5}
           sx={{ width: "100%" }}
         >
@@ -672,30 +687,6 @@ export default function DonationReceipt({ isPublic = false }) {
               {isHindi ? "वापस सूची में जाएं" : "Back to Donations"}
             </AppButton>
           ) : <Box />}
-
-          {/* Receipt Style Selector */}
-          <ToggleButtonGroup
-            value={receiptStyle}
-            exclusive
-            size="small"
-            onChange={(e, val) => val && setReceiptStyle(val)}
-            sx={{
-              backgroundColor: "background.paper",
-              alignSelf: { xs: "stretch", sm: "auto" },
-              display: "flex",
-              "& .MuiToggleButton-root": {
-                flex: { xs: 1, sm: "initial" },
-                textTransform: "none",
-                fontWeight: 700,
-                fontSize: "0.8rem",
-                px: { xs: 1.5, sm: 2 },
-                py: 0.6,
-              },
-            }}
-          >
-            <ToggleButton value="traditional">{isHindi ? "पारंपरिक पर्ची" : "Traditional Slip"}</ToggleButton>
-            <ToggleButton value="modern">{isHindi ? "डिजिटल रसीद" : "Digital Receipt"}</ToggleButton>
-          </ToggleButtonGroup>
         </Stack>
 
         {/* Action Buttons: Prominent WhatsApp Button + Grid of Utilities */}
@@ -790,39 +781,34 @@ export default function DonationReceipt({ isPublic = false }) {
       </Box>
 
       {/* ══════════════════════════════════════════════════════════════════════ */}
-      {/* 1. TRADITIONAL INDIAN FESTIVAL RECEIPT (Matching User's Photo)       */}
+      {/* TRADITIONAL INDIAN FESTIVAL RECEIPT (Matching User's Photo)           */}
       {/* ══════════════════════════════════════════════════════════════════════ */}
-      {receiptStyle === "traditional" && (
-        <Paper
-          ref={receiptRef}
-          elevation={0}
-          sx={{
-            p: { xs: 2.5, sm: 3.5, md: 4 },
-            backgroundColor: "#FFFDF8",
-            border: "3.5px solid #E65100",
-            outline: "1.5px solid #E65100",
-            outlineOffset: "-8px",
-            borderRadius: "6px",
-            boxShadow: "0 10px 30px rgba(230, 81, 0, 0.12)",
-            position: "relative",
-            overflow: "hidden",
-            color: "#1E293B",
-            fontFamily: "'Noto Sans Devanagari', 'Hind', 'Segoe UI', serif",
-            "@media print": {
-              boxShadow: "none",
-              border: "3px solid #E65100 !important",
-              outline: "1px solid #E65100 !important",
-              outlineOffset: "-6px !important",
-              p: "20px 24px !important",
-              m: 0,
-              width: "100%",
-              maxWidth: "100%",
-              backgroundColor: "#FFFDF8 !important",
-              WebkitPrintColorAdjust: "exact",
-              printColorAdjust: "exact",
-            },
-          }}
-        >
+      <Paper
+        ref={receiptRef}
+        elevation={0}
+        sx={{
+          p: { xs: 2.5, sm: 3.5, md: 4.5 },
+          backgroundColor: "#FFFDF8",
+          border: "2.5px solid #E65100",
+          borderRadius: "6px",
+          boxShadow: "0 8px 30px rgba(230, 81, 0, 0.08)",
+          position: "relative",
+          overflow: "hidden",
+          color: "#1E293B",
+          fontFamily: "'Noto Sans Devanagari', 'Hind', 'Segoe UI', serif",
+          "@media print": {
+            boxShadow: "none",
+            border: "2.5px solid #E65100 !important",
+            p: "18px 24px !important",
+            m: 0,
+            width: "100%",
+            maxWidth: "100%",
+            backgroundColor: "#FFFDF8 !important",
+            WebkitPrintColorAdjust: "exact",
+            printColorAdjust: "exact",
+          },
+        }}
+      >
           {/* Subtle Lord Ganesha Background Watermark */}
           <Box
             sx={{
@@ -1275,237 +1261,6 @@ export default function DonationReceipt({ isPublic = false }) {
             </Box>
           </Box>
         </Paper>
-      )}
-
-      {/* ══════════════════════════════════════════════════════════════════════ */}
-      {/* 2. MODERN DIGITAL SAAS RECEIPT MODE                                  */}
-      {/* ══════════════════════════════════════════════════════════════════════ */}
-      {receiptStyle === "modern" && (
-        <Paper
-          ref={receiptRef}
-          elevation={0}
-          sx={{
-            p: { xs: 2.5, sm: 4, md: 5 },
-            borderRadius: radius.lg,
-            border: "1px solid",
-            borderColor: "divider",
-            backgroundColor: "background.paper",
-            boxShadow: (theme) =>
-              theme.palette.mode === "dark" ? shadows.card.dark : shadows.card.light,
-            position: "relative",
-            overflow: "hidden",
-            "@media print": {
-              boxShadow: "none",
-              border: "1px solid #ddd",
-              p: 3,
-              m: 0,
-              width: "100%",
-            },
-          }}
-        >
-          {/* Top Decorative Gradient Ribbon */}
-          <Box
-            sx={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              height: "6px",
-              background: colors.brand.gradient,
-            }}
-          />
-
-          {/* Letterhead Header */}
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              pb: 3,
-              borderBottom: "1.5px dashed",
-              borderColor: "divider",
-            }}
-          >
-            <Stack direction="row" spacing={2} alignItems="center">
-              <GaneshJiIllustration size={52} color="#6366F1" />
-              <Box>
-                <Typography variant="h6" fontWeight={800} color="text.primary">
-                  {orgName}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {orgSubtitle}
-                </Typography>
-              </Box>
-            </Stack>
-
-            <Box
-              sx={{
-                px: 1.5,
-                py: 0.5,
-                borderRadius: "20px",
-                background: colors.brand.subtleBg,
-                color: colors.brand[600],
-                fontWeight: 800,
-                fontSize: "0.75rem",
-                textTransform: "uppercase",
-              }}
-            >
-              <VerifiedIcon sx={{ fontSize: 16, verticalAlign: "middle", mr: 0.5 }} />
-              Official Receipt
-            </Box>
-          </Box>
-
-          {/* Meta Grid */}
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
-              gap: 2,
-              my: 3,
-              p: 2,
-              borderRadius: radius.md,
-              backgroundColor: "action.hover",
-              border: "1px solid",
-              borderColor: "divider",
-            }}
-          >
-            <Box>
-              <Typography variant="caption" color="text.secondary" fontWeight={600} textTransform="uppercase">
-                Receipt Number
-              </Typography>
-              <Typography variant="body1" fontWeight={800} color="primary.main">
-                {receiptNo}
-              </Typography>
-            </Box>
-            <Box>
-              <Typography variant="caption" color="text.secondary" fontWeight={600} textTransform="uppercase">
-                Date & Time Issued
-              </Typography>
-              <Typography variant="body2" fontWeight={700}>
-                {formattedDateFull}
-              </Typography>
-            </Box>
-            <Box sx={{ textAlign: { sm: "right" } }}>
-              <Typography variant="caption" color="text.secondary" fontWeight={600} textTransform="uppercase">
-                Status
-              </Typography>
-              <Box sx={{ mt: 0.5, display: "flex", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
-                {isPartial ? (
-                  <Chip size="small" label={`🟡 Partial (₹${remainingAmount.toLocaleString("en-IN")} Due)`} color="warning" sx={{ fontWeight: 700 }} />
-                ) : isUnpaid ? (
-                  <Chip size="small" label="⚪ Unpaid Pledge (Due)" color="default" sx={{ fontWeight: 700 }} />
-                ) : (
-                  <StatusBadge status="completed" label="Verified & Paid" />
-                )}
-              </Box>
-            </Box>
-          </Box>
-
-          {/* Details 2-Col Grid */}
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
-              gap: 2.5,
-              mb: 3,
-            }}
-          >
-            <Box sx={{ p: 2, borderRadius: radius.md, border: "1px solid", borderColor: "divider" }}>
-              <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase">
-                Donor Particulars
-              </Typography>
-              <Typography variant="h6" fontWeight={800} sx={{ mt: 0.5 }}>
-                {receipt.donor?.name || "Community Member"}
-              </Typography>
-              {receipt.donor?.house_number && (
-                <Typography variant="body2" color="text.secondary">
-                  House / Flat: <strong>{receipt.donor.house_number}</strong>
-                </Typography>
-              )}
-              {receipt.donor?.mobile && (
-                <Typography variant="body2" color="text.secondary">
-                  Mobile: <strong>+91 {receipt.donor.mobile}</strong>
-                </Typography>
-              )}
-            </Box>
-
-            <Box sx={{ p: 2, borderRadius: radius.md, border: "1px solid", borderColor: "divider" }}>
-              <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase">
-                Campaign / Purpose
-              </Typography>
-              <Typography variant="h6" fontWeight={800} sx={{ mt: 0.5 }}>
-                {receipt.event?.name || "General Contribution"}
-              </Typography>
-              {receipt.collector?.name && (
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
-                  Collected By: <strong>{receipt.collector.name}</strong>
-                </Typography>
-              )}
-            </Box>
-          </Box>
-
-          {/* Amount Box */}
-          <Box
-            sx={{
-              p: 3,
-              borderRadius: radius.md,
-              background: colors.brand.subtleBg,
-              border: "1.5px solid",
-              borderColor: colors.brand[200],
-              mb: 3,
-            }}
-          >
-            {isPartial || isUnpaid ? (
-              <Box>
-                <Grid container spacing={2} alignItems="center">
-                  <Grid item xs={12} sm={4}>
-                    <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase">
-                      Total Pledged
-                    </Typography>
-                    <Typography variant="h5" fontWeight={800} color="text.primary">
-                      ₹{pledgedAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={6} sm={4}>
-                    <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase">
-                      Paid So Far
-                    </Typography>
-                    <Typography variant="h5" fontWeight={800} color="success.main">
-                      ₹{paidAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={6} sm={4}>
-                    <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase">
-                      Balance Due
-                    </Typography>
-                    <Typography variant="h5" fontWeight={800} color="warning.main">
-                      ₹{remainingAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                    </Typography>
-                  </Grid>
-                </Grid>
-                <Typography variant="caption" color="text.secondary" sx={{ fontStyle: "italic", mt: 1.5, display: "block" }}>
-                  &ldquo;{englishWords}&rdquo;
-                </Typography>
-              </Box>
-            ) : (
-              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <Box>
-                  <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase">
-                    Total Contribution Received
-                  </Typography>
-                  <Typography variant="h3" fontWeight={800} color="primary.main" sx={{ my: 0.5 }}>
-                    ₹{amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600} color="text.primary" sx={{ fontStyle: "italic" }}>
-                    &ldquo;{englishWords}&rdquo;
-                  </Typography>
-                </Box>
-                <StatusBadge status={receipt.payment?.payment_method || "upi"} />
-              </Box>
-            )}
-          </Box>
-        </Paper>
-      )}
     </Box>
   );
 }

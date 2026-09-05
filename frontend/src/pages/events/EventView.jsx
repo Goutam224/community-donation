@@ -395,7 +395,18 @@ export default function EventView() {
               <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase">
                 {t("common.status", "Current Status")}
               </Typography>
-              <StatusBadge status={event.status || "active"} />
+              {(() => {
+                let effStatus = event.status || "active";
+                if (effStatus !== "cancelled") {
+                  const today = new Date().toISOString().slice(0, 10);
+                  const start = event.start_date ? String(event.start_date).slice(0, 10) : null;
+                  const end = event.end_date ? String(event.end_date).slice(0, 10) : null;
+                  if (end && today > end) effStatus = "completed";
+                  else if (start && today >= start) effStatus = "active";
+                  else if (start && today < start) effStatus = "draft";
+                }
+                return <StatusBadge status={effStatus} />;
+              })()}
             </Box>
 
             <Box

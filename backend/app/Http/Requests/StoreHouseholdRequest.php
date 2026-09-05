@@ -28,17 +28,18 @@ class StoreHouseholdRequest extends FormRequest
             ],
 
             'mobile' => [
-    'required',
-    'string',
-    'max:20',
-    Rule::unique('households', 'mobile')
-        ->where(function ($query) {
-            return $query->where(
-                'organization_id',
-                $this->user()->organization_id
-            );
-        }),
-],
+                'required',
+                'string',
+                'max:20',
+                Rule::unique('households', 'mobile')
+                    ->where(function ($query) {
+                        return $query->where(
+                            'organization_id',
+                            $this->user()->organization_id
+                        );
+                    })
+                    ->withoutTrashed(),
+            ],
 
             'alternate_mobile' => [
                 'nullable',

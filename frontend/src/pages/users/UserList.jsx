@@ -264,7 +264,7 @@ export default function UserList() {
             </Tooltip>
           </Stack>
         )}
-        onDelete={(row) => setDeleteTarget(row)}
+        onDelete={isSuperAdmin ? (row) => setDeleteTarget(row) : null}
       />
 
       {/* Permissions Management Modal */}

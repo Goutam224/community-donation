@@ -306,6 +306,7 @@ Route::get(
 */
 Route::get('/cash-handovers', [CashHandoverController::class, 'index']);
 Route::post('/cash-handovers', [CashHandoverController::class, 'store']);
+Route::delete('/cash-handovers/{id}', [CashHandoverController::class, 'destroy']);
 Route::get('/cash-handovers/collectors-summary', [CashHandoverController::class, 'collectorsSummary']);
 
 /*

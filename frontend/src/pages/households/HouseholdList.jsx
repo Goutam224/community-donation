@@ -181,7 +181,7 @@ export default function HouseholdList() {
         loading={loading}
         onView={(row) => navigate(`/households/${row.id}`)}
         onEdit={(isAdmin || can("households.edit")) ? (row) => navigate(`/households/${row.id}/edit`) : null}
-        onDelete={(isAdmin || can("households.delete")) ? (row) => setDeleteTarget(row) : null}
+        onDelete={can("households.delete") ? (row) => setDeleteTarget(row) : null}
       />
 
       <ConfirmDialog

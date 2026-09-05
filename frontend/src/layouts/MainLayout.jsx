@@ -303,12 +303,24 @@ export default function MainLayout() {
   );
 
   return (
-    <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "background.default" }}>
+    <Box
+      sx={{
+        display: "flex",
+        minHeight: "100vh",
+        width: "100%",
+        maxWidth: "100vw",
+        overflowX: "hidden",
+        position: "relative",
+        bgcolor: "background.default",
+      }}
+    >
       {/* Top Navigation Bar */}
       <AppBar
         position="fixed"
         elevation={0}
         sx={{
+          top: 0,
+          right: 0,
           width: { xs: "100%", md: desktopOpen ? `calc(100% - ${drawerWidth}px)` : "100%" },
           ml: { xs: 0, md: desktopOpen ? `${drawerWidth}px` : 0 },
           transition: (th) =>

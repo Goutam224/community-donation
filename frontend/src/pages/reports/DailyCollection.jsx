@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useContext } from "react";
 import { Link } from "react-router-dom";
 import {
   Box,
@@ -47,13 +47,14 @@ import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import HistoryIcon from "@mui/icons-material/History";
+import DeleteIcon from "@mui/icons-material/Delete";
 import toast from "react-hot-toast";
 
 // Services & Components
 import { getDailyCollectionReportApi } from "../../services/reportService";
 import { getEventsApi } from "../../services/eventService";
 import { getUsersApi } from "../../services/userService";
-import { recordCashHandoverApi, getCashHandoversApi } from "../../services/cashHandoverService";
+import { recordCashHandoverApi, getCashHandoversApi, deleteCashHandoverApi } from "../../services/cashHandoverService";
 import PageHeader from "../../components/common/PageHeader";
 import AppCard from "../../components/common/AppCard";
 import AppInput from "../../components/common/AppInput";
@@ -61,11 +62,13 @@ import AppButton from "../../components/common/AppButton";
 import EmptyState from "../../components/common/EmptyState";
 import { colors, radius, shadows } from "../../design-system";
 import { useLanguage } from "../../context/LanguageContext";
+import { AuthContext } from "../../context/AuthContext";
 
 export default function DailyCollection() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const { t, isHindi } = useLanguage();
+  const { isSuperAdmin, can } = useContext(AuthContext);
 
   // Date helper
   const getTodayStr = () => new Date().toISOString().slice(0, 10);
@@ -477,6 +480,36 @@ export default function DailyCollection() {
       toast.error("Failed to load handover history");
     } finally {
       setHandoversLoading(false);
+    }
+  };
+
+  const handleDeleteHandover = async (handoverId) => {
+    if (
+      !window.confirm(
+        isHindi
+          ? "क्या आप वाकई यह रोकड़ सुपुर्दगी रिकॉर्ड हटाना चाहते हैं?"
+          : "Are you sure you want to delete this cash handover record?"
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteCashHandoverApi(handoverId);
+      toast.success(
+        isHindi
+          ? "रोकड़ सुपुर्दगी रिकॉर्ड सफलतापूर्वक हटा दिया गया!"
+          : "Cash handover record deleted successfully!"
+      );
+      // Refresh handovers modal list
+      const res = await getCashHandoversApi({
+        event_id: selectedEventId || undefined,
+      });
+      setHandoversList(res.data?.data || res.data || []);
+      // Refresh daily collection data
+      fetchReport(dateFrom, dateTo, selectedEventId);
+    } catch (err) {
+      console.error("Failed to delete handover", err);
+      toast.error(err.response?.data?.message || "Failed to delete handover record");
     }
   };
 
@@ -1481,6 +1514,9 @@ export default function DailyCollection() {
                     <TableCell sx={{ fontWeight: 800 }} align="right">{isHindi ? "जमा राशि" : "Amount"}</TableCell>
                     <TableCell sx={{ fontWeight: 800 }}>{isHindi ? "दिनांक व समय" : "Date & Time"}</TableCell>
                     <TableCell sx={{ fontWeight: 800 }} align="center">{isHindi ? "पावती" : "Slip"}</TableCell>
+                    {isSuperAdmin && (
+                      <TableCell sx={{ fontWeight: 800 }} align="center">{isHindi ? "हटाएं" : "Action"}</TableCell>
+                    )}
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -1521,6 +1557,20 @@ export default function DailyCollection() {
                           </IconButton>
                         </Tooltip>
                       </TableCell>
+
+                      {isSuperAdmin && (
+                        <TableCell align="center">
+                          <Tooltip title={isHindi ? "रोकड़ सुपुर्दगी रिकॉर्ड हटाएं" : "Delete Handover Record"}>
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() => handleDeleteHandover(h.id)}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                 </TableBody>
