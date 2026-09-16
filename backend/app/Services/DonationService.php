@@ -124,35 +124,49 @@ class DonationService
                 |--------------------------------------------------------------------------
                 */
 
-           $household = Household::query()
-    ->where('organization_id', $organizationId)
-    ->where('mobile', $data['mobile'])
-    ->first();
 
-            if (!$household) {
-                // If a soft-deleted household exists with this mobile number, release its mobile
-                $trashed = Household::onlyTrashed()
+            $hasMobile = !empty($data['mobile']);
+
+            if ($hasMobile) {
+                $household = Household::query()
                     ->where('organization_id', $organizationId)
                     ->where('mobile', $data['mobile'])
                     ->first();
-                if ($trashed) {
-                    $trashed->mobile = "{$trashed->mobile}-DEL-{$trashed->id}-" . time();
-                    if ($trashed->alternate_mobile && !str_contains($trashed->alternate_mobile, '-DEL-')) {
-                        $trashed->alternate_mobile = "{$trashed->alternate_mobile}-DEL-{$trashed->id}-" . time();
-                    }
-                    $trashed->saveQuietly();
-                }
 
+                if (!$household) {
+                    // If a soft-deleted household exists with this mobile number, release its mobile
+                    $trashed = Household::onlyTrashed()
+                        ->where('organization_id', $organizationId)
+                        ->where('mobile', $data['mobile'])
+                        ->first();
+                    if ($trashed) {
+                        $trashed->mobile = "{$trashed->mobile}-DEL-{$trashed->id}-" . time();
+                        if ($trashed->alternate_mobile && !str_contains($trashed->alternate_mobile, '-DEL-')) {
+                            $trashed->alternate_mobile = "{$trashed->alternate_mobile}-DEL-{$trashed->id}-" . time();
+                        }
+                        $trashed->saveQuietly();
+                    }
+
+                    $household = Household::create([
+                        'organization_id' => $organizationId,
+                        'name' => $data['name'],
+                        'mobile' => $data['mobile'],
+                        'address' => $data['address'] ?? null,
+                        'status' => 'active',
+                    ]);
+                }
+            } else {
+                // If no mobile number is provided, create a household without mobile
                 $household = Household::create([
                     'organization_id' => $organizationId,
                     'name' => $data['name'],
-                    'mobile' => $data['mobile'],
+                    'mobile' => null,
                     'address' => $data['address'] ?? null,
                     'status' => 'active',
                 ]);
             }
 
-$data['household_id'] = $household->id;
+            $data['household_id'] = $household->id;
 
                 /*
                 |--------------------------------------------------------------------------

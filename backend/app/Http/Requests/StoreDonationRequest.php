@@ -16,10 +16,10 @@ class StoreDonationRequest extends FormRequest
     {
         return [
             'mobile' => [
-    'required',
-    'string',
-    'max:20',
-],
+                'nullable',
+                'string',
+                'max:20',
+            ],
 
 'name' => [
     'required',
