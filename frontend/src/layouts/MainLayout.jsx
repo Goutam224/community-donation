@@ -101,6 +101,14 @@ export default function MainLayout() {
     }
   }, [user]);
 
+  useEffect(() => {
+    const handleOrgUpdated = () => {
+      loadOrganizations();
+    };
+    window.addEventListener("organizationUpdated", handleOrgUpdated);
+    return () => window.removeEventListener("organizationUpdated", handleOrgUpdated);
+  }, []);
+
   const handleSwitchOrganization = async (orgId) => {
     try {
       setOrgAnchorEl(null);

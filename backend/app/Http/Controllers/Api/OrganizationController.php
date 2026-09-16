@@ -126,16 +126,27 @@ class OrganizationController extends Controller
     public function update(Request $request, $id): JsonResponse
     {
         $user = $request->user();
-        if (!$user || $user->role !== 'super_admin') {
+        if (!$user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthorized. Only Super Administrators can update organizations.',
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
+        // Allow super_admin to update any organization, or admin to update their own organization
+        $isSuperAdmin = $user->role === 'super_admin';
+        $isOwnOrgAdmin = $user->role === 'admin' && (int) $user->organization_id === (int) $id;
+
+        if (!$isSuperAdmin && !$isOwnOrgAdmin) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. You do not have permission to update this organization.',
             ], 403);
         }
 
         $organization = Organization::findOrFail($id);
 
-        $request->validate([
+        $rules = [
             'name' => 'sometimes|required|string|max:255',
             'type' => 'nullable|string|max:50',
             'phone' => 'nullable|string|max:20',
@@ -144,10 +155,15 @@ class OrganizationController extends Controller
             'city' => 'nullable|string|max:100',
             'state' => 'nullable|string|max:100',
             'pincode' => 'nullable|string|max:10',
-            'status' => 'nullable|string|in:active,inactive',
-        ]);
+        ];
 
-        $organization->update($request->only([
+        if ($isSuperAdmin) {
+            $rules['status'] = 'nullable|string|in:active,inactive';
+        }
+
+        $request->validate($rules);
+
+        $allowedFields = [
             'name',
             'type',
             'phone',
@@ -156,8 +172,13 @@ class OrganizationController extends Controller
             'city',
             'state',
             'pincode',
-            'status',
-        ]));
+        ];
+
+        if ($isSuperAdmin) {
+            $allowedFields[] = 'status';
+        }
+
+        $organization->update($request->only($allowedFields));
 
         return response()->json([
             'success' => true,

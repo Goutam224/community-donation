@@ -68,7 +68,7 @@ export default function OrganizationList() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const { t, isHindi } = useLanguage();
-  const { user } = useContext(AuthContext);
+  const { user, isSuperAdmin, isAdmin } = useContext(AuthContext);
 
   const [organizations, setOrganizations] = useState([]);
   const [currentOrgId, setCurrentOrgId] = useState(user?.organization_id || 1);
@@ -165,6 +165,7 @@ export default function OrganizationList() {
       if (editingOrg) {
         await updateOrganizationApi(editingOrg.id, formData);
         toast.success(isHindi ? "संस्थान विवरण अपडेट किया गया!" : "Organization updated successfully!");
+        window.dispatchEvent(new Event("organizationUpdated"));
       } else {
         const res = await createOrganizationApi(formData);
         toast.success(isHindi ? "नया संस्थान व श्रेणियां सफलतापूर्वक बनाई गईं!" : "Organization created successfully!");
@@ -283,14 +284,16 @@ export default function OrganizationList() {
         }
         icon={<CorporateFareIcon />}
         action={
-          <AppButton
-            variant="gradient"
-            startIcon={<AddIcon />}
-            onClick={handleOpenCreate}
-            fullWidth={isMobile}
-          >
-            {isHindi ? "नया संस्थान जोड़ें" : "Add Organization"}
-          </AppButton>
+          isSuperAdmin ? (
+            <AppButton
+              variant="gradient"
+              startIcon={<AddIcon />}
+              onClick={handleOpenCreate}
+              fullWidth={isMobile}
+            >
+              {isHindi ? "नया संस्थान जोड़ें" : "Add Organization"}
+            </AppButton>
+          ) : null
         }
       />
 
@@ -556,20 +559,30 @@ export default function OrganizationList() {
                   </Stack>
 
                   <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
-                    <IconButton size="small" onClick={() => handleOpenEdit(org)} color="primary">
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      onClick={() => {
-                        setOrgToDelete(org);
-                        setDeleteConfirmOpen(true);
-                      }}
-                      color="error"
-                      disabled={organizations.length <= 1}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
+                    {(isSuperAdmin || (isAdmin && Number(org.id) === Number(user?.organization_id))) && (
+                      <IconButton
+                        size="small"
+                        onClick={() => handleOpenEdit(org)}
+                        color="primary"
+                        title={isHindi ? "संपादित करें" : "Edit"}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                    {isSuperAdmin && (
+                      <IconButton
+                        size="small"
+                        onClick={() => {
+                          setOrgToDelete(org);
+                          setDeleteConfirmOpen(true);
+                        }}
+                        color="error"
+                        disabled={organizations.length <= 1}
+                        title={isHindi ? "हटाएं" : "Delete"}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    )}
                   </Stack>
                 </Stack>
 
