@@ -16,6 +16,13 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\CashHandoverController;
 use App\Http\Controllers\Api\MasterCategoryController;
 use App\Http\Controllers\Api\OrganizationController;
+Route::get('/health', function () {
+    return response()->json([
+        'status' => 'ok',
+        'timestamp' => now()->toIso8601String(),
+    ]);
+});
+
 /*
 |--------------------------------------------------------------------------
 | Authentication
@@ -95,6 +102,14 @@ Route::middleware('auth:sanctum')
         'searchByMobile',
     ]
 );
+
+        Route::get(
+            '/search/name',
+            [
+                HouseholdController::class,
+                'searchByName',
+            ]
+        );
 
         Route::get('/{id}', [
             HouseholdController::class,

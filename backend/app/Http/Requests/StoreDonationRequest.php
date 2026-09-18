@@ -15,6 +15,17 @@ class StoreDonationRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'household_id' => [
+                'nullable',
+                'integer',
+                'exists:households,id',
+            ],
+
+            'create_new_household' => [
+                'nullable',
+                'boolean',
+            ],
+
             'mobile' => [
                 'nullable',
                 'string',

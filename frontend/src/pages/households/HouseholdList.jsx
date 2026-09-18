@@ -15,6 +15,7 @@ import {
   getHouseholdsApi,
   deleteHouseholdApi,
 } from "../../services/householdService";
+import useDebounce from "../../hooks/useDebounce";
 import { colors } from "../../design-system";
 import { useLanguage } from "../../context/LanguageContext";
 import { AuthContext } from "../../context/AuthContext";
@@ -29,16 +30,36 @@ export default function HouseholdList() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  // Server-side pagination states
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(20);
+  const [totalRows, setTotalRows] = useState(0);
+
+  const debouncedSearch = useDebounce(search, 350);
+
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch]);
+
   useEffect(() => {
     loadHouseholds();
-  }, []);
+  }, [page, rowsPerPage, debouncedSearch]);
 
   const loadHouseholds = async () => {
     setLoading(true);
     try {
-      const response = await getHouseholdsApi();
-      const list = response?.data?.data?.data || response?.data?.data || response?.data || response || [];
+      const params = {
+        page: page + 1,
+        per_page: rowsPerPage,
+      };
+      if (debouncedSearch.trim()) {
+        params.search = debouncedSearch.trim();
+      }
+      const response = await getHouseholdsApi(params);
+      const paginator = response?.data;
+      const list = paginator?.data || response?.data?.data || response?.data || response || [];
       setHouseholds(Array.isArray(list) ? list : []);
+      setTotalRows(paginator?.total ?? (Array.isArray(list) ? list.length : 0));
     } catch (error) {
       console.warn("Could not load households:", error);
       toast.error(isHindi ? "परिवार सूची लोड करने में विफल" : "Failed to load households");
@@ -139,15 +160,7 @@ export default function HouseholdList() {
     },
   ];
 
-  const filtered = Array.isArray(households)
-    ? households.filter((item) => {
-        const q = (search || "").toLowerCase();
-        const name = String(item?.name || item?.head_name || "").toLowerCase();
-        const mobile = String(item?.mobile || "").toLowerCase();
-        const area = String(item?.area || "").toLowerCase();
-        return name.includes(q) || mobile.includes(q) || area.includes(q);
-      })
-    : [];
+  const filtered = households;
 
   return (
     <Box sx={{ width: "100%", maxWidth: 1400, mx: "auto" }}>
@@ -179,6 +192,14 @@ export default function HouseholdList() {
         columns={columns}
         rows={filtered}
         loading={loading}
+        totalRows={totalRows}
+        page={page}
+        rowsPerPage={rowsPerPage}
+        onPageChange={(event, newPage) => setPage(newPage)}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(parseInt(event.target.value, 10));
+          setPage(0);
+        }}
         onView={(row) => navigate(`/households/${row.id}`)}
         onEdit={(isAdmin || can("households.edit")) ? (row) => navigate(`/households/${row.id}/edit`) : null}
         onDelete={can("households.delete") ? (row) => setDeleteTarget(row) : null}

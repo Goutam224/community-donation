@@ -197,16 +197,62 @@ $donationCount = $household->donations->count();
 
 $lastDonation = $household->donations->first();
 
-return response()->json([
-    'success' => true,
-    'message' => 'Household found successfully.',
-    'data' => [
-        'household' => $household,
-        'total_donated' => $totalDonated,
-        'donation_count' => $donationCount,
-        'last_donation' => $lastDonation,
-        'recent_donations' => $household->donations,
-    ],
-]);
+    return response()->json([
+        'success' => true,
+        'message' => 'Household found successfully.',
+        'data' => [
+            'household' => $household,
+            'total_donated' => $totalDonated,
+            'donation_count' => $donationCount,
+            'last_donation' => $lastDonation,
+            'recent_donations' => $household->donations,
+        ],
+    ]);
 }
+
+    /**
+     * Search households by name (case-insensitive & multiple spaces tolerant).
+     */
+    public function searchByName(
+        Request $request
+    ): JsonResponse {
+        $request->validate([
+            'name' => [
+                'required',
+                'string',
+                'min:1',
+                'max:100',
+            ],
+        ]);
+
+        $households = $this->householdService
+            ->searchByName(
+                $request->user()->organization_id,
+                $request->name
+            );
+
+        $results = $households->map(function ($household) {
+            $totalDonated = (float) $household->donations->sum('amount');
+            $donationCount = $household->donations->count();
+            $lastDonation = $household->donations->first();
+
+            return [
+                'id' => $household->id,
+                'household' => $household,
+                'name' => $household->name,
+                'mobile' => $household->mobile,
+                'address' => $household->address,
+                'total_donated' => $totalDonated,
+                'donation_count' => $donationCount,
+                'last_donation' => $lastDonation,
+                'recent_donations' => $household->donations->take(5)->values(),
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Households search completed.',
+            'data' => $results,
+        ]);
+    }
 }

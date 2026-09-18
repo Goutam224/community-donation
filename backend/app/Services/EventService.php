@@ -110,6 +110,10 @@ class EventService
                     'type',
                     'like',
                     "%{$search}%"
+                )->orWhere(
+                    'description',
+                    'like',
+                    "%{$search}%"
                 );
             });
         }
@@ -128,12 +132,19 @@ class EventService
             );
         }
 
+        $perPage = 20;
+        if (!empty($filters['per_page'])) {
+            if ($filters['per_page'] === 'all' || (int) $filters['per_page'] === -1) {
+                $perPage = 1000;
+            } elseif (is_numeric($filters['per_page'])) {
+                $perPage = max(1, min((int) $filters['per_page'], 200));
+            }
+        }
+
         return $query
             ->with('creator')
             ->latest()
-            ->paginate(
-                $filters['per_page'] ?? 20
-            );
+            ->paginate($perPage);
     }
 
     /**

@@ -15,6 +15,7 @@ import {
   getEventsApi,
   deleteEventApi,
 } from "../../services/eventService";
+import useDebounce from "../../hooks/useDebounce";
 import { colors } from "../../design-system";
 import { useLanguage } from "../../context/LanguageContext";
 import { AuthContext } from "../../context/AuthContext";
@@ -29,16 +30,36 @@ export default function EventList() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  // Server-side pagination states
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(20);
+  const [totalRows, setTotalRows] = useState(0);
+
+  const debouncedSearch = useDebounce(search, 350);
+
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch]);
+
   useEffect(() => {
     loadEvents();
-  }, []);
+  }, [page, rowsPerPage, debouncedSearch]);
 
   const loadEvents = async () => {
     setLoading(true);
     try {
-      const response = await getEventsApi();
-      const list = response?.data?.data?.data || response?.data?.data || response?.data || response || [];
+      const params = {
+        page: page + 1,
+        per_page: rowsPerPage,
+      };
+      if (debouncedSearch.trim()) {
+        params.search = debouncedSearch.trim();
+      }
+      const response = await getEventsApi(params);
+      const paginator = response?.data;
+      const list = paginator?.data || response?.data?.data || response?.data || response || [];
       setEvents(Array.isArray(list) ? list : []);
+      setTotalRows(paginator?.total ?? (Array.isArray(list) ? list.length : 0));
     } catch (error) {
       console.warn("Could not load events:", error);
       toast.error(isHindi ? "आयोजन सूची लोड करने में विफल" : "Failed to load events list");
@@ -152,14 +173,7 @@ export default function EventList() {
     },
   ];
 
-  const filtered = Array.isArray(events)
-    ? events.filter((item) => {
-        const q = (search || "").toLowerCase();
-        const name = String(item?.name || "").toLowerCase();
-        const type = String(item?.type || "").toLowerCase();
-        return name.includes(q) || type.includes(q);
-      })
-    : [];
+  const filtered = events;
 
   return (
     <Box sx={{ width: "100%", maxWidth: 1400, mx: "auto" }}>
@@ -191,6 +205,14 @@ export default function EventList() {
         columns={columns}
         rows={filtered}
         loading={loading}
+        totalRows={totalRows}
+        page={page}
+        rowsPerPage={rowsPerPage}
+        onPageChange={(event, newPage) => setPage(newPage)}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(parseInt(event.target.value, 10));
+          setPage(0);
+        }}
         onView={(row) => navigate(`/events/${row.id}`)}
         onEdit={(isAdmin || can("events.manage")) ? (row) => navigate(`/events/${row.id}/edit`) : null}
         onDelete={can("events.delete") ? (row) => setDeleteTarget(row) : null}

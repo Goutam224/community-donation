@@ -1,7 +1,7 @@
 import api from "../api/axios";
 
-export const getEventsApi = async () => {
-    const response = await api.get("/events");
+export const getEventsApi = async (params = {}) => {
+    const response = await api.get("/events", { params });
     return response.data;
 };
 

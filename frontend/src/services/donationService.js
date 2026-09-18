@@ -1,9 +1,7 @@
 import api from "../api/axios";
 
-export const getDonationsApi = async () => {
-  const response =
-    await api.get("/donations");
-
+export const getDonationsApi = async (params = {}) => {
+  const response = await api.get("/donations", { params });
   return response.data;
 };
 

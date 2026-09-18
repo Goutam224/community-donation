@@ -23,7 +23,8 @@ class UserController extends Controller
     ): JsonResponse {
 
         $users = $this->userService->list(
-            $request->user()
+            $request->user(),
+            $request->only(['search', 'role', 'per_page'])
         );
 
         return response()->json([

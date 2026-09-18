@@ -23,11 +23,25 @@ class HouseholdService
 
         if (!empty($filters['search'])) {
             $search = trim($filters['search']);
+            $cleanSearch = preg_replace('/\s+/', ' ', $search);
+            $terms = array_filter(explode(' ', $cleanSearch));
 
-            $query->where(function ($q) use ($search) {
+            $query->where(function ($q) use ($search, $terms) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('mobile', 'like', "%{$search}%")
-                    ->orWhere('house_number', 'like', "%{$search}%");
+                    ->orWhere('alternate_mobile', 'like', "%{$search}%")
+                    ->orWhere('house_number', 'like', "%{$search}%")
+                    ->orWhere('address', 'like', "%{$search}%")
+                    ->orWhere('area', 'like', "%{$search}%")
+                    ->orWhere('city', 'like', "%{$search}%");
+
+                if (count($terms) > 1) {
+                    $q->orWhere(function ($sub) use ($terms) {
+                        foreach ($terms as $term) {
+                            $sub->where('name', 'like', "%{$term}%");
+                        }
+                    });
+                }
             });
         }
 
@@ -38,11 +52,18 @@ class HouseholdService
             );
         }
 
+        $perPage = 20;
+        if (!empty($filters['per_page'])) {
+            if ($filters['per_page'] === 'all' || (int) $filters['per_page'] === -1) {
+                $perPage = 1000;
+            } elseif (is_numeric($filters['per_page'])) {
+                $perPage = max(1, min((int) $filters['per_page'], 200));
+            }
+        }
+
         return $query
             ->latest()
-            ->paginate(
-                $filters['per_page'] ?? 20
-            );
+            ->paginate($perPage);
     }
 
     /**
@@ -243,5 +264,50 @@ class HouseholdService
             },
         ])
         ->first();
-}
+    }
+
+    /**
+     * Search households by name within the current organization.
+     * Case-insensitive, whitespace-tolerant, and returns all matching profiles.
+     */
+    public function searchByName(
+        int $organizationId,
+        string $name,
+        int $limit = 15
+    ) {
+        $cleanName = preg_replace('/\s+/', ' ', trim($name));
+
+        if (empty($cleanName)) {
+            return collect();
+        }
+
+        $terms = array_filter(explode(' ', $cleanName));
+
+        return Household::query()
+            ->where('organization_id', $organizationId)
+            ->where(function ($q) use ($cleanName, $terms) {
+                $q->where('name', 'like', "%{$cleanName}%");
+
+                if (count($terms) > 1) {
+                    $q->orWhere(function ($sub) use ($terms) {
+                        foreach ($terms as $term) {
+                            $sub->where('name', 'like', "%{$term}%");
+                        }
+                    });
+                }
+            })
+            ->with([
+                'donations' => function ($query) {
+                    $query
+                        ->with([
+                            'event',
+                            'collector',
+                        ])
+                        ->latest('donated_at');
+                },
+            ])
+            ->latest('id')
+            ->limit($limit)
+            ->get();
+    }
 }

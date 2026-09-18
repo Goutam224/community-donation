@@ -45,10 +45,12 @@ import AppInput from "../../components/common/AppInput";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import {
   getDonationsApi,
+  getDonationApi,
   deleteDonationApi,
   addDonationPaymentApi,
   deleteDonationPaymentApi,
 } from "../../services/donationService";
+import useDebounce from "../../hooks/useDebounce";
 import { colors, radius, shadows } from "../../design-system";
 import { useLanguage } from "../../context/LanguageContext";
 import { AuthContext } from "../../context/AuthContext";
@@ -71,6 +73,14 @@ export default function DonationList() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  // Server-side pagination states
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(20);
+  const [totalRows, setTotalRows] = useState(0);
+  const [summaryMetrics, setSummaryMetrics] = useState(null);
+
+  const debouncedSearch = useDebounce(search, 350);
+
   // Installment collection modal state
   const [collectTarget, setCollectTarget] = useState(null);
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -85,18 +95,37 @@ export default function DonationList() {
   const [deletingPaymentId, setDeletingPaymentId] = useState(null);
 
   useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch, statusFilter]);
+
+  useEffect(() => {
     loadDonations();
-  }, []);
+  }, [page, rowsPerPage, debouncedSearch, statusFilter]);
 
   const loadDonations = async () => {
     setLoading(true);
     try {
-      const response = await getDonationsApi();
-      const list = response?.data?.data?.data || response?.data?.data || response?.data || response || [];
+      const params = {
+        page: page + 1,
+        per_page: rowsPerPage,
+      };
+      if (debouncedSearch.trim()) {
+        params.search = debouncedSearch.trim();
+      }
+      if (statusFilter !== "all") {
+        params.payment_status = statusFilter;
+      }
+      const response = await getDonationsApi(params);
+      const paginator = response?.data;
+      const list = paginator?.data || response?.data?.data || response?.data || response || [];
       setDonations(Array.isArray(list) ? list : []);
+      setTotalRows(paginator?.total ?? (Array.isArray(list) ? list.length : 0));
+      if (response?.summary) {
+        setSummaryMetrics(response.summary);
+      }
     } catch (error) {
       console.warn("Could not load donations:", error);
-      toast.error("Failed to load donations list");
+      toast.error(isHindi ? "दान सूची लोड करने में विफल" : "Failed to load donations list");
     } finally {
       setLoading(false);
     }
@@ -175,11 +204,13 @@ export default function DonationList() {
       toast.success("Payment installment deleted");
       loadDonations();
       // Update local historyTarget view
-      const updated = await getDonationsApi();
-      const list = updated?.data?.data || updated?.data || updated || [];
-      setDonations(list);
-      const refreshedTarget = list.find((d) => d.id === donationId);
-      if (refreshedTarget) setHistoryTarget(refreshedTarget);
+      try {
+        const refreshedTarget = await getDonationApi(donationId);
+        const rowData = refreshedTarget?.data || refreshedTarget;
+        if (rowData) setHistoryTarget(rowData);
+      } catch (e) {
+        // fallback
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to delete payment");
     } finally {
@@ -187,12 +218,15 @@ export default function DonationList() {
     }
   };
 
-  // Summary Metrics Computation
+  // Summary Metrics Computation (uses database-level totals from backend if available)
   const summary = useMemo(() => {
+    if (summaryMetrics) {
+      return summaryMetrics;
+    }
     let pledged = 0;
     let paid = 0;
     let due = 0;
-    let totalCount = donations.length;
+    let totalCount = totalRows || donations.length;
     let fullyPaidCount = 0;
     let partialCount = 0;
     let unpaidCount = 0;
@@ -212,39 +246,10 @@ export default function DonationList() {
     });
 
     return { pledged, paid, due, totalCount, fullyPaidCount, partialCount, unpaidCount };
-  }, [donations]);
+  }, [summaryMetrics, donations, totalRows]);
 
-  // Filtering
-  const filtered = useMemo(() => {
-    return donations.filter((item) => {
-      // 1. Status Tab filter
-      const p = Number(item.pledged_amount ?? item.amount ?? 0);
-      const pd = Number(item.paid_amount ?? 0);
-      const status = item.payment_status || (pd >= p ? "paid" : pd > 0 ? "partially_paid" : "unpaid");
-
-      if (statusFilter !== "all" && status !== statusFilter) {
-        return false;
-      }
-
-      // 2. Search filter
-      const q = search.toLowerCase().trim();
-      if (!q) return true;
-
-      const receipt = (item.receipt_number || "").toLowerCase();
-      const donorName = (item.household?.name || item.household?.head_name || "").toLowerCase();
-      const donorMobile = (item.household?.mobile || "").toLowerCase();
-      const eventName = (item.event?.name || "").toLowerCase();
-      const method = (item.payment_method || "").toLowerCase();
-
-      return (
-        receipt.includes(q) ||
-        donorName.includes(q) ||
-        donorMobile.includes(q) ||
-        eventName.includes(q) ||
-        method.includes(q)
-      );
-    });
-  }, [donations, search, statusFilter]);
+  // Server-side filtered and paginated donations
+  const filtered = donations;
 
   const columns = [
     {
@@ -707,6 +712,14 @@ export default function DonationList() {
         columns={columns}
         rows={filtered}
         loading={loading}
+        totalRows={totalRows}
+        page={page}
+        rowsPerPage={rowsPerPage}
+        onPageChange={(event, newPage) => setPage(newPage)}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(parseInt(event.target.value, 10));
+          setPage(0);
+        }}
         onView={(row) => navigate(`/donations/${row.id}/receipt`)}
         onEdit={can("donations.edit") ? (row) => navigate(`/donations/${row.id}/edit`) : null}
         onDelete={can("donations.delete") ? (row) => setDeleteTarget(row) : null}

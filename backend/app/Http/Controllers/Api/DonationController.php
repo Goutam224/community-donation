@@ -26,24 +26,33 @@ class DonationController extends Controller
         $organizationId = $request->user()
             ->organization_id;
 
+        $filters = $request->only([
+            'search',
+            'event_id',
+            'household_id',
+            'payment_method',
+            'payment_status',
+            'status',
+            'date_from',
+            'date_to',
+            'per_page',
+        ]);
+
         $donations = $this->donationService->list(
             $organizationId,
-            $request->only([
-                'search',
-                'event_id',
-                'household_id',
-                'payment_method',
-                'status',
-                'date_from',
-                'date_to',
-                'per_page',
-            ])
+            $filters
+        );
+
+        $summary = $this->donationService->getSummary(
+            $organizationId,
+            $filters
         );
 
         return response()->json([
             'success' => true,
             'message' => 'Donations retrieved successfully.',
             'data' => $donations,
+            'summary' => $summary,
         ]);
     }
 

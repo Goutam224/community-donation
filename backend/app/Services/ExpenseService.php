@@ -150,11 +150,49 @@ class ExpenseService
             );
         }
 
+        $perPage = 20;
+        if (!empty($filters['per_page'])) {
+            if ($filters['per_page'] === 'all' || (int) $filters['per_page'] === -1) {
+                $perPage = 1000;
+            } elseif (is_numeric($filters['per_page'])) {
+                $perPage = max(1, min((int) $filters['per_page'], 200));
+            }
+        }
+
         return $query
             ->latest('expense_date')
-            ->paginate(
-                $filters['per_page'] ?? 20
-            );
+            ->paginate($perPage);
+    }
+
+    /**
+     * Get aggregate summary metrics for expenses belonging to an organization.
+     */
+    public function getSummary(int $organizationId, array $filters = []): array
+    {
+        $query = Expense::query()->where('organization_id', $organizationId);
+
+        if (!empty($filters['event_id'])) {
+            $query->where('event_id', $filters['event_id']);
+        }
+
+        $row = (clone $query)
+            ->selectRaw("
+                COUNT(*) as total_count,
+                COALESCE(SUM(CASE WHEN total_amount > 0 THEN total_amount ELSE amount END), 0) as total_agreed,
+                COALESCE(SUM(CASE WHEN paid_amount > 0 THEN paid_amount ELSE amount END), 0) as total_paid
+            ")
+            ->first();
+
+        $agreed = (float) ($row->total_agreed ?? 0);
+        $paid = (float) ($row->total_paid ?? 0);
+        $remaining = max(0.0, round($agreed - $paid, 2));
+
+        return [
+            'totalAgreed' => $agreed,
+            'totalPaid' => $paid,
+            'totalRemaining' => $remaining,
+            'totalCount' => (int) ($row->total_count ?? 0),
+        ];
     }
 
     /**

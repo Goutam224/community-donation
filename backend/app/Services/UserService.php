@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Hash;
 
 class UserService
 {
-    public function list($userOrOrgId)
+    public function list($userOrOrgId, array $filters = [])
     {
         $query = User::query()->latest();
 
@@ -21,7 +21,29 @@ class UserService
             $query->where('organization_id', (int) $userOrOrgId);
         }
 
-        return $query->paginate(50);
+        if (!empty($filters['search'])) {
+            $search = trim($filters['search']);
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->orWhere('role', 'like', "%{$search}%");
+            });
+        }
+
+        if (!empty($filters['role'])) {
+            $query->where('role', $filters['role']);
+        }
+
+        $perPage = 20;
+        if (!empty($filters['per_page'])) {
+            if ($filters['per_page'] === 'all' || (int) $filters['per_page'] === -1) {
+                $perPage = 1000;
+            } elseif (is_numeric($filters['per_page'])) {
+                $perPage = max(1, min((int) $filters['per_page'], 200));
+            }
+        }
+
+        return $query->paginate($perPage);
     }
 
     public function create(

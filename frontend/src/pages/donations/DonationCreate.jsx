@@ -19,6 +19,16 @@ import {
   Checkbox,
   alpha,
   useTheme,
+  Button,
+  Tabs,
+  Tab,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemAvatar,
+  ListItemText,
+  Avatar,
+  IconButton,
 } from "@mui/material";
 import PhoneIcon from "@mui/icons-material/Phone";
 import PersonIcon from "@mui/icons-material/Person";
@@ -34,6 +44,9 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import HistoryIcon from "@mui/icons-material/History";
 import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
+import SearchIcon from "@mui/icons-material/Search";
+import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import CheckIcon from "@mui/icons-material/Check";
 import toast from "react-hot-toast";
 
 import api from "../../api/axios";
@@ -105,8 +118,9 @@ function StatPill({ label, value, color = "primary" }) {
 }
 
 /* ─── DonorCard ─────────────────────────────────────────────────────────── */
-function DonorCard({ donor }) {
+function DonorCard({ donor, onReset, isHindi }) {
   const theme = useTheme();
+  const household = donor?.household || donor;
   return (
     <Box
       sx={{
@@ -119,73 +133,85 @@ function DonorCard({ donor }) {
     >
       {/* avatar + name row */}
       <Stack direction="row" spacing={1.5} alignItems="center" mb={1.5}>
-       <Box
-  sx={{
-    width: 42,
-    height: 42,
-    borderRadius: "50%",
-    background: "linear-gradient(135deg, #6366F1, #8B5CF6)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    color: "#fff",
-    fontWeight: 800,
-    fontSize: "1.1rem",
-    flexShrink: 0,
-  }}
->
-  {donor?.household?.name?.charAt(0)?.toUpperCase() || "?"}
-</Box>
+        <Box
+          sx={{
+            width: 42,
+            height: 42,
+            borderRadius: "50%",
+            background: "linear-gradient(135deg, #6366F1, #8B5CF6)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "#fff",
+            fontWeight: 800,
+            fontSize: "1.1rem",
+            flexShrink: 0,
+          }}
+        >
+          {household?.name?.charAt(0)?.toUpperCase() || "?"}
+        </Box>
 
-<Box sx={{ flexGrow: 1, minWidth: 0 }}>
-  <Typography
-    variant="subtitle2"
-    fontWeight={800}
-    noWrap
-  >
-    {donor?.household?.name || ""}
-  </Typography>
+        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="subtitle2" fontWeight={800} noWrap>
+            {household?.name || ""}
+          </Typography>
 
-  <Typography
-    variant="caption"
-    color="text.secondary"
-    noWrap
-  >
-    {donor?.household?.mobile || ""}
-  </Typography>
-</Box>
-        <Chip
-          label="Found"
-          size="small"
-          color="success"
-          icon={<CheckCircleIcon />}
-          sx={{ fontWeight: 700, flexShrink: 0 }}
-        />
+          <Typography variant="caption" color="text.secondary" noWrap>
+            {household?.mobile ? `📞 ${household.mobile}` : (isHindi ? "फ़ोन नंबर नहीं" : "No phone number")}
+            {household?.address ? ` · 📍 ${household.address}` : ""}
+          </Typography>
+        </Box>
+
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Chip
+            label={isHindi ? "सत्यापित" : "Found"}
+            size="small"
+            color="success"
+            icon={<CheckCircleIcon />}
+            sx={{ fontWeight: 700, flexShrink: 0 }}
+          />
+          {onReset && (
+            <Button
+              size="small"
+              variant="outlined"
+              color="primary"
+              onClick={onReset}
+              startIcon={<RestartAltIcon fontSize="small" />}
+              sx={{
+                fontSize: "0.72rem",
+                fontWeight: 700,
+                py: 0.2,
+                px: 1,
+                borderRadius: 2,
+                textTransform: "none",
+              }}
+            >
+              {isHindi ? "बदलें" : "Change"}
+            </Button>
+          )}
+        </Stack>
       </Stack>
 
       {/* stats row */}
-  <Stack
-  direction={{ xs: "column", sm: "row" }}
-  spacing={1}
->
-  <StatPill
-    label="Total Donated"
-    value={fmtCurrency(donor?.total_donated ?? 0)}
-    color="primary"
-  />
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+        <StatPill
+          label={isHindi ? "कुल दान" : "Total Donated"}
+          value={fmtCurrency(donor?.total_donated ?? 0)}
+          color="primary"
+        />
 
-  <StatPill
-    label="Donations"
-    value={donor?.donation_count ?? 0}
-    color="secondary"
-  />
+        <StatPill
+          label={isHindi ? "दान संख्या" : "Donations"}
+          value={donor?.donation_count ?? 0}
+          color="secondary"
+        />
 
-  <StatPill
-    label="Last On"
-    value={fmtDate(donor?.last_donation?.donated_at)}
-    color="info"
-  />
-</Stack>
+        <StatPill
+          label={isHindi ? "अंतिम दान" : "Last On"}
+          value={fmtDate(donor?.last_donation?.donated_at)}
+          color="info"
+        />
+      </Stack>
     </Box>
   );
 }
@@ -308,22 +334,46 @@ export default function DonationCreate() {
   const navigate = useNavigate();
   const { t, isHindi } = useLanguage();
 
-  /* mobile search */
+  /* lookup mode: 'mobile' | 'name' */
+  const [lookupMode, setLookupMode] = useState("mobile");
   const [mobile, setMobile] = useState("");
   const [noPhone, setNoPhone] = useState(false);
   const [searchState, setSearchState] = useState("idle"); // idle | searching | found | not_found
   const [donor, setDonor] = useState(null);
+  const [selectedHouseholdId, setSelectedHouseholdId] = useState(null);
+  const [createNewHousehold, setCreateNewHousehold] = useState(false);
+  const [nameSearchQuery, setNameSearchQuery] = useState("");
+  const [nameSearchResults, setNameSearchResults] = useState([]);
+  const [isSearchingName, setIsSearchingName] = useState(false);
   const [recentDonations, setRecentDonations] = useState([]);
+
   const debounceRef = useRef(null);
+  const nameSearchDebounceRef = useRef(null);
   const nameInputRef = useRef(null);
+
+  const handleResetLookup = () => {
+    setDonor(null);
+    setSelectedHouseholdId(null);
+    setCreateNewHousehold(false);
+    setMobile("");
+    setName("");
+    setNameSearchQuery("");
+    setNameSearchResults([]);
+    setRecentDonations([]);
+    setSearchState("idle");
+    setNoPhone(false);
+    setErrors({});
+  };
 
   const handleToggleNoPhone = (checked) => {
     setNoPhone(checked);
     if (checked) {
       setMobile("");
-      setDonor(null);
-      setRecentDonations([]);
-      setSearchState("not_found");
+      if (!selectedHouseholdId) {
+        setDonor(null);
+        setRecentDonations([]);
+        setSearchState("not_found");
+      }
       setErrors((prev) => {
         const next = { ...prev };
         delete next.mobile;
@@ -333,8 +383,10 @@ export default function DonationCreate() {
         nameInputRef.current?.focus();
       }, 50);
     } else {
-      setSearchState("idle");
-      setName("");
+      if (searchState !== "found") {
+        setSearchState("idle");
+        setName("");
+      }
     }
   };
 
@@ -404,11 +456,14 @@ export default function DonationCreate() {
 
       if (found) {
         setDonor(payload);
+        setSelectedHouseholdId(payload.household?.id ?? payload.id);
+        setCreateNewHousehold(false);
         setRecentDonations(payload.recent_donations ?? []);
         setName(payload.household?.name ?? "");
         setSearchState("found");
       } else {
         setDonor(null);
+        setSelectedHouseholdId(null);
         setRecentDonations([]);
         setName("");
         setSearchState("not_found");
@@ -416,6 +471,7 @@ export default function DonationCreate() {
     } catch (err) {
       if (err.response?.status === 404) {
         setDonor(null);
+        setSelectedHouseholdId(null);
         setRecentDonations([]);
         setName("");
         setSearchState("not_found");
@@ -433,6 +489,7 @@ export default function DonationCreate() {
     if (raw.length < 10) {
       setSearchState("idle");
       setDonor(null);
+      setSelectedHouseholdId(null);
       setRecentDonations([]);
       setName("");
     }
@@ -443,15 +500,84 @@ export default function DonationCreate() {
     }
   };
 
+  /* ── name search lookup ── */
+  const handleNameSearchChange = (e) => {
+    const val = e.target.value;
+    setNameSearchQuery(val);
+    clearTimeout(nameSearchDebounceRef.current);
+
+    if (!val.trim()) {
+      setNameSearchResults([]);
+      setIsSearchingName(false);
+      return;
+    }
+
+    setIsSearchingName(true);
+    nameSearchDebounceRef.current = setTimeout(async () => {
+      try {
+        const res = await api.get("/households/search/name", {
+          params: { name: val.trim() },
+        });
+        const list = res.data?.data || [];
+        setNameSearchResults(Array.isArray(list) ? list : []);
+      } catch (err) {
+        console.error("Name search failed:", err);
+      } finally {
+        setIsSearchingName(false);
+      }
+    }, 300);
+  };
+
+  const handleSelectDonor = (item) => {
+    const householdObj = item.household || item;
+    setDonor(item);
+    setSelectedHouseholdId(item.id || householdObj.id);
+    setCreateNewHousehold(false);
+    setName(item.name || householdObj.name || "");
+    if (item.mobile || householdObj.mobile) {
+      setMobile(item.mobile || householdObj.mobile);
+      setNoPhone(false);
+    } else {
+      setMobile("");
+      setNoPhone(true);
+    }
+    setRecentDonations(item.recent_donations || []);
+    setSearchState("found");
+    setNameSearchResults([]);
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.mobile;
+      delete next.name;
+      return next;
+    });
+  };
+
+  const handleCreateNewWithName = (enteredName) => {
+    const clean = enteredName.trim();
+    if (!clean) return;
+    setDonor(null);
+    setSelectedHouseholdId(null);
+    setCreateNewHousehold(true);
+    setName(clean);
+    setRecentDonations([]);
+    setSearchState("not_found");
+    setNameSearchResults([]);
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.name;
+      return next;
+    });
+  };
+
   /* ── validation ── */
   const validate = () => {
     const errs = {};
-    if (!noPhone) {
+    if (!noPhone && !selectedHouseholdId) {
       if (!mobile || mobile.length !== 10) {
         errs.mobile = isHindi ? "10 अंकों का मान्य मोबाइल नंबर दर्ज करें" : "Enter a valid 10-digit mobile number";
       }
     }
-    if ((noPhone || searchState === "not_found") && !name.trim()) {
+    if (!name.trim()) {
       errs.name = isHindi ? "दानदाता का नाम अनिवार्य है" : "Donor name is required";
     }
     if (!eventId) errs.eventId = isHindi ? "कृपया एक कार्यक्रम चुनें" : "Please select an event";
@@ -491,6 +617,8 @@ export default function DonationCreate() {
 
     const dt = donatedAt ? donatedAt.replace("T", " ") + ":00" : "";
     const payload = {
+      household_id: selectedHouseholdId || undefined,
+      create_new_household: createNewHousehold || undefined,
       mobile: noPhone ? null : (mobile || null),
       name: name.trim(),
       event_id: Number(eventId),
@@ -525,8 +653,11 @@ export default function DonationCreate() {
   /* ── derived flags ── */
   const isFound = searchState === "found";
   const isNew = searchState === "not_found";
-  const isSearching = searchState === "searching";
-  const canSave = noPhone || (!isSearching && searchState !== "idle");
+  const isSearching = searchState === "searching" || isSearchingName;
+  const canSave = Boolean(
+    name.trim().length > 0 &&
+    (selectedHouseholdId || isNew || noPhone || mobile.length === 10)
+  );
 
   /* ── render ── */
   return (
@@ -554,142 +685,359 @@ export default function DonationCreate() {
             <AppCard
               title={isHindi ? "दानदाता खोजें" : "Donor Lookup"}
               subtitle={
-                noPhone
-                  ? (isHindi ? "फ़ोन नंबर छोड़ दिया गया है" : "Phone number bypassed")
-                  : (isHindi ? "मोबाइल नंबर दर्ज करके खोजें" : "Enter mobile number to search")
+                isFound
+                  ? (isHindi ? "दानदाता का प्रोफाइल सत्यापित किया गया" : "Verified donor profile")
+                  : lookupMode === "mobile"
+                  ? (noPhone
+                      ? (isHindi ? "फ़ोन नंबर छोड़ दिया गया है" : "Phone number bypassed")
+                      : (isHindi ? "मोबाइल नंबर दर्ज करके खोजें" : "Enter mobile number to search"))
+                  : (isHindi ? "दानदाता के नाम से खोजें या नया बनाएं" : "Search by name or register new")
               }
-              icon={<PhoneIcon />}
+              icon={lookupMode === "mobile" && !isFound ? <PhoneIcon /> : <PersonIcon />}
               headerBorder
             >
               <Stack spacing={2}>
-                {/* Mobile field */}
-                <AppInput
-                  label={t("households.mobile", "Mobile Number")}
-                  placeholder={
-                    noPhone
-                      ? (isHindi ? "फ़ोन नंबर छोड़ दिया गया" : "Phone number skipped")
-                      : (isHindi ? "10 अंकों का मोबाइल नंबर" : "10-digit mobile number")
-                  }
-                  value={mobile}
-                  onChange={handleMobileChange}
-                  disabled={noPhone}
-                  required={!noPhone}
-                  error={!noPhone && !!errors.mobile}
-                  helperText={!noPhone ? errors.mobile : undefined}
-                  startIcon={<PhoneIcon fontSize="small" />}
-                  inputProps={{ maxLength: 10, inputMode: "numeric" }}
-                  InputProps={
-                    !noPhone && isSearching
-                      ? {
-                          endAdornment: (
-                            <Box sx={{ pr: 1, display: "flex", alignItems: "center" }}>
-                              <Box
-                                sx={{
-                                  width: 16,
-                                  height: 16,
-                                  border: "2.5px solid",
-                                  borderColor: "primary.main",
-                                  borderTopColor: "transparent",
-                                  borderRadius: "50%",
-                                  animation: "spin 0.7s linear infinite",
-                                  "@keyframes spin": { to: { transform: "rotate(360deg)" } },
-                                }}
-                              />
-                            </Box>
-                          ),
-                        }
-                      : {}
-                  }
-                />
-
-                {/* Checkbox for no phone number */}
-                <Box
-                  onClick={() => handleToggleNoPhone(!noPhone)}
-                  sx={{
-                    p: 1.25,
-                    borderRadius: 2,
-                    border: "1px solid",
-                    borderColor: noPhone ? "primary.main" : "divider",
-                    bgcolor: (theme) =>
-                      noPhone ? alpha(theme.palette.primary.main, 0.08) : "background.paper",
-                    transition: "all 0.2s ease",
-                    display: "flex",
-                    alignItems: "center",
-                    cursor: "pointer",
-                    "&:hover": { borderColor: "primary.main" },
-                  }}
-                >
-                  <Checkbox
-                    checked={noPhone}
-                    onChange={(e) => handleToggleNoPhone(e.target.checked)}
-                    size="small"
-                    sx={{ p: 0.5, mr: 1 }}
-                    color="primary"
-                    onClick={(e) => e.stopPropagation()}
-                  />
-                  <Box sx={{ flex: 1 }}>
-                    <Typography
-                      variant="body2"
-                      fontWeight={700}
-                      color={noPhone ? "primary.main" : "text.primary"}
-                    >
-                      {isHindi ? "फ़ोन नंबर नहीं है" : "Donor doesn't have a phone number"}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" display="block">
-                      {isHindi
-                        ? "सीधे दानदाता के नाम से रसीद बनाएं"
-                        : "Record donation directly using donor's name"}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                {/* State panels — no fixed minHeight */}
-                {noPhone ? (
-                  <Alert severity="warning" icon={<PersonIcon />} sx={{ borderRadius: 3 }}>
-                    <Typography variant="body2" fontWeight={700}>
-                      {isHindi ? "बिना फ़ोन नंबर का दान" : "Donation without Phone Number"}
-                    </Typography>
-                    <Typography variant="caption">
-                      {isHindi
-                        ? "कृपया दाईं ओर दानदाता का नाम दर्ज करें। यह दान उनके नाम पर सुरक्षित होगा।"
-                        : "Please enter the donor's name on the right. This donation will be recorded under their name."}
-                    </Typography>
-                  </Alert>
+                {isFound && donor ? (
+                  <DonorCard donor={donor} onReset={handleResetLookup} isHindi={isHindi} />
                 ) : (
                   <>
-                    {searchState === "idle" && (
-                      <Box
-                        sx={{
-                          py: 3,
-                          borderRadius: 3,
-                          border: "1px dashed",
-                          borderColor: "divider",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          color: "text.disabled",
-                          textAlign: "center",
-                          px: 2,
-                          fontSize: "0.875rem",
-                        }}
-                      >
-                        {isHindi ? "दानदाता विवरण खोजने के लिए मोबाइल नंबर दर्ज करें" : "Enter a mobile number to search donor details"}
-                      </Box>
-                    )}
+                    {/* Search Mode Toggle Tabs */}
+                    <Tabs
+                      value={lookupMode}
+                      onChange={(_, val) => {
+                        setLookupMode(val);
+                        if (searchState !== "found") {
+                          setSearchState("idle");
+                          setNameSearchResults([]);
+                        }
+                      }}
+                      variant="fullWidth"
+                      sx={{
+                        mb: 1,
+                        borderBottom: 1,
+                        borderColor: "divider",
+                        "& .MuiTab-root": {
+                          fontWeight: 700,
+                          minHeight: 42,
+                          textTransform: "none",
+                          fontSize: "0.85rem",
+                        },
+                      }}
+                    >
+                      <Tab
+                        value="mobile"
+                        icon={<PhoneIcon fontSize="small" />}
+                        iconPosition="start"
+                        label={isHindi ? "मोबाइल से" : "By Mobile"}
+                      />
+                      <Tab
+                        value="name"
+                        icon={<PersonIcon fontSize="small" />}
+                        iconPosition="start"
+                        label={isHindi ? "नाम से" : "By Name"}
+                      />
+                    </Tabs>
 
-                    {isSearching && <DonorCardSkeleton />}
+                    {lookupMode === "mobile" ? (
+                      <>
+                        {/* Mobile field */}
+                        <AppInput
+                          label={t("households.mobile", "Mobile Number")}
+                          placeholder={
+                            noPhone
+                              ? (isHindi ? "फ़ोन नंबर छोड़ दिया गया" : "Phone number skipped")
+                              : (isHindi ? "10 अंकों का मोबाइल नंबर" : "10-digit mobile number")
+                          }
+                          value={mobile}
+                          onChange={handleMobileChange}
+                          disabled={noPhone}
+                          required={!noPhone}
+                          error={!noPhone && !!errors.mobile}
+                          helperText={!noPhone ? errors.mobile : undefined}
+                          startIcon={<PhoneIcon fontSize="small" />}
+                          inputProps={{ maxLength: 10, inputMode: "numeric" }}
+                          InputProps={
+                            !noPhone && isSearching
+                              ? {
+                                  endAdornment: (
+                                    <Box sx={{ pr: 1, display: "flex", alignItems: "center" }}>
+                                      <Box
+                                        sx={{
+                                          width: 16,
+                                          height: 16,
+                                          border: "2.5px solid",
+                                          borderColor: "primary.main",
+                                          borderTopColor: "transparent",
+                                          borderRadius: "50%",
+                                          animation: "spin 0.7s linear infinite",
+                                          "@keyframes spin": { to: { transform: "rotate(360deg)" } },
+                                        }}
+                                      />
+                                    </Box>
+                                  ),
+                                }
+                              : {}
+                          }
+                        />
 
-                    {isFound && donor && <DonorCard donor={donor} />}
+                        {/* Checkbox for no phone number */}
+                        <Box
+                          onClick={() => handleToggleNoPhone(!noPhone)}
+                          sx={{
+                            p: 1.25,
+                            borderRadius: 2,
+                            border: "1px solid",
+                            borderColor: noPhone ? "primary.main" : "divider",
+                            bgcolor: (theme) =>
+                              noPhone ? alpha(theme.palette.primary.main, 0.08) : "background.paper",
+                            transition: "all 0.2s ease",
+                            display: "flex",
+                            alignItems: "center",
+                            cursor: "pointer",
+                            "&:hover": { borderColor: "primary.main" },
+                          }}
+                        >
+                          <Checkbox
+                            checked={noPhone}
+                            onChange={(e) => handleToggleNoPhone(e.target.checked)}
+                            size="small"
+                            sx={{ p: 0.5, mr: 1 }}
+                            color="primary"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <Box sx={{ flex: 1 }}>
+                            <Typography
+                              variant="body2"
+                              fontWeight={700}
+                              color={noPhone ? "primary.main" : "text.primary"}
+                            >
+                              {isHindi ? "फ़ोन नंबर नहीं है" : "Donor doesn't have a phone number"}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {isHindi
+                                ? "नाम से खोजें या सीधे नाम से रसीद बनाएं"
+                                : "Search by name or record directly under donor name"}
+                            </Typography>
+                          </Box>
+                        </Box>
 
-                    {isNew && (
-                      <Alert severity="info" icon={<PersonAddIcon />} sx={{ borderRadius: 3 }}>
-                        <Typography variant="body2" fontWeight={700}>
-                          {isHindi ? "नया दानदाता" : "New Donor"}
-                        </Typography>
-                        <Typography variant="caption">
-                          {isHindi ? "कोई पुराना परिवार नहीं मिला। सुरक्षित करने पर नया परिवार स्वतः बन जाएगा।" : "No household found. One will be created automatically on save."}
-                        </Typography>
-                      </Alert>
+                        {noPhone ? (
+                          <Alert severity="warning" icon={<PersonIcon />} sx={{ borderRadius: 3 }}>
+                            <Typography variant="body2" fontWeight={700}>
+                              {isHindi ? "बिना फ़ोन नंबर का दान" : "Donation without Phone Number"}
+                            </Typography>
+                            <Typography variant="caption">
+                              {isHindi
+                                ? "आप ऊपर 'नाम से' टैब का उपयोग करके मौजूदा प्रोफाइल खोज सकते हैं, या दाईं ओर दानदाता का नाम दर्ज कर सकते हैं।"
+                                : "You can switch to the 'By Name' tab above to find existing profiles, or enter the donor's name on the right."}
+                            </Typography>
+                          </Alert>
+                        ) : (
+                          <>
+                            {searchState === "idle" && (
+                              <Box
+                                sx={{
+                                  py: 3,
+                                  borderRadius: 3,
+                                  border: "1px dashed",
+                                  borderColor: "divider",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  color: "text.disabled",
+                                  textAlign: "center",
+                                  px: 2,
+                                  fontSize: "0.875rem",
+                                }}
+                              >
+                                {isHindi
+                                  ? "दानदाता विवरण खोजने के लिए 10 अंकों का मोबाइल नंबर दर्ज करें"
+                                  : "Enter a 10-digit mobile number to search donor details"}
+                              </Box>
+                            )}
+
+                            {isSearching && <DonorCardSkeleton />}
+
+                            {isNew && (
+                              <Alert severity="info" icon={<PersonAddIcon />} sx={{ borderRadius: 3 }}>
+                                <Typography variant="body2" fontWeight={700}>
+                                  {isHindi ? "नया दानदाता" : "New Donor Profile"}
+                                </Typography>
+                                <Typography variant="caption">
+                                  {isHindi
+                                    ? "यह नंबर पहले से पंजीकृत नहीं है। दाईं ओर नाम दर्ज करें, सुरक्षित करने पर नया परिवार स्वतः बन जाएगा।"
+                                    : "No household found with this number. Enter name on the right, profile will be created automatically on save."}
+                                </Typography>
+                              </Alert>
+                            )}
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      /* Name Search Mode */
+                      <>
+                        <AppInput
+                          label={isHindi ? "दानदाता का नाम खोजें" : "Search Donor by Name"}
+                          placeholder={isHindi ? "उदा. विकास पटेल (छोटा या बड़ा अक्षर)..." : "e.g. Vikas Patel (case-insensitive)..."}
+                          value={nameSearchQuery}
+                          onChange={handleNameSearchChange}
+                          startIcon={<SearchIcon fontSize="small" />}
+                          InputProps={
+                            isSearchingName
+                              ? {
+                                  endAdornment: (
+                                    <Box sx={{ pr: 1, display: "flex", alignItems: "center" }}>
+                                      <Box
+                                        sx={{
+                                          width: 16,
+                                          height: 16,
+                                          border: "2.5px solid",
+                                          borderColor: "primary.main",
+                                          borderTopColor: "transparent",
+                                          borderRadius: "50%",
+                                          animation: "spin 0.7s linear infinite",
+                                          "@keyframes spin": { to: { transform: "rotate(360deg)" } },
+                                        }}
+                                      />
+                                    </Box>
+                                  ),
+                                }
+                              : {}
+                          }
+                        />
+
+                        {/* Search Results List */}
+                        {nameSearchResults.length > 0 && (
+                          <Box sx={{ mt: 1 }}>
+                            <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ mb: 1, display: "block" }}>
+                              {isHindi
+                                ? `मिले हुए दानदाता (${nameSearchResults.length}) - चुनने के लिए क्लिक करें:`
+                                : `Matching Donors (${nameSearchResults.length}) - click to select:`}
+                            </Typography>
+
+                            <Stack spacing={1} sx={{ maxHeight: 280, overflowY: "auto", pr: 0.5 }}>
+                              {nameSearchResults.map((item) => (
+                                <Box
+                                  key={item.id}
+                                  onClick={() => handleSelectDonor(item)}
+                                  sx={{
+                                    p: 1.5,
+                                    borderRadius: 2.5,
+                                    border: "1px solid",
+                                    borderColor: "divider",
+                                    bgcolor: "background.paper",
+                                    cursor: "pointer",
+                                    transition: "all 0.2s ease",
+                                    "&:hover": {
+                                      borderColor: "primary.main",
+                                      bgcolor: (theme) => alpha(theme.palette.primary.main, 0.04),
+                                      transform: "translateY(-1px)",
+                                    },
+                                  }}
+                                >
+                                  <Stack direction="row" spacing={1.5} alignItems="center">
+                                    <Avatar
+                                      sx={{
+                                        width: 38,
+                                        height: 38,
+                                        background: "linear-gradient(135deg, #6366F1, #8B5CF6)",
+                                        fontSize: "0.95rem",
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {item.name?.charAt(0)?.toUpperCase() || "?"}
+                                    </Avatar>
+                                    <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                                      <Typography variant="subtitle2" fontWeight={800} noWrap>
+                                        {item.name}
+                                      </Typography>
+                                      <Typography variant="caption" color="text.secondary" noWrap display="block">
+                                        {item.mobile ? `📞 ${item.mobile}` : (isHindi ? "फ़ोन नहीं" : "No phone")}
+                                        {item.address ? ` · 📍 ${item.address}` : ""}
+                                      </Typography>
+                                      <Typography variant="caption" color="primary.main" fontWeight={700}>
+                                        {fmtCurrency(item.total_donated)} · {item.donation_count} {isHindi ? "दान" : "donations"}
+                                      </Typography>
+                                    </Box>
+                                    <Button
+                                      size="small"
+                                      variant="contained"
+                                      color="primary"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleSelectDonor(item);
+                                      }}
+                                      sx={{ minWidth: "auto", px: 1.5, py: 0.5, fontSize: "0.75rem", textTransform: "none", borderRadius: 2 }}
+                                    >
+                                      {isHindi ? "चुनें" : "Select"}
+                                    </Button>
+                                  </Stack>
+                                </Box>
+                              ))}
+                            </Stack>
+                          </Box>
+                        )}
+
+                        {/* Option to create brand new profile with typed name */}
+                        {nameSearchQuery.trim().length >= 2 && (
+                          <Box sx={{ pt: 1 }}>
+                            <Button
+                              variant="outlined"
+                              color="primary"
+                              fullWidth
+                              startIcon={<PersonAddIcon />}
+                              onClick={() => handleCreateNewWithName(nameSearchQuery)}
+                              sx={{
+                                borderRadius: 2.5,
+                                py: 1,
+                                fontWeight: 700,
+                                textTransform: "none",
+                                borderStyle: "dashed",
+                              }}
+                            >
+                              {isHindi
+                                ? `+ नया दानदाता प्रोफाइल बनाएं: "${nameSearchQuery.trim()}"`
+                                : `+ Create as New Donor: "${nameSearchQuery.trim()}"`}
+                            </Button>
+                          </Box>
+                        )}
+
+                        {/* Empty state prompt for name search */}
+                        {!nameSearchQuery.trim() && (
+                          <Box
+                            sx={{
+                              py: 3,
+                              borderRadius: 3,
+                              border: "1px dashed",
+                              borderColor: "divider",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              color: "text.disabled",
+                              textAlign: "center",
+                              px: 2,
+                              fontSize: "0.875rem",
+                            }}
+                          >
+                            {isHindi
+                              ? "दानदाता का नाम टाइप करें (जैसे 'विकास पटेल')"
+                              : "Type donor name to search existing records (e.g. 'Vikas Patel')"}
+                          </Box>
+                        )}
+
+                        {nameSearchQuery.trim().length >= 2 && nameSearchResults.length === 0 && !isSearchingName && (
+                          <Alert severity="info" sx={{ borderRadius: 2.5 }}>
+                            <Typography variant="body2" fontWeight={700}>
+                              {isHindi ? "कोई पुराना रिकॉर्ड नहीं मिला" : "No existing record found"}
+                            </Typography>
+                            <Typography variant="caption">
+                              {isHindi
+                                ? `"${nameSearchQuery.trim()}" नाम से कोई परिवार नहीं है। ऊपर दिए गए बटन से नया प्रोफाइल बना सकते हैं।`
+                                : `No profile matches "${nameSearchQuery.trim()}". You can click the button above to create a new profile.`}
+                            </Typography>
+                          </Alert>
+                        )}
+                      </>
                     )}
                   </>
                 )}
@@ -734,26 +1082,47 @@ export default function DonationCreate() {
                       : isNew
                       ? (isHindi ? "दानदाता / मुखिया का नाम" : "Enter donor full name")
                       : searchState === "idle"
-                      ? (isHindi ? "पहले मोबाइल नंबर खोजें" : "Search mobile number first")
+                      ? (isHindi ? "पहले मोबाइल नंबर या नाम से खोजें" : "Search by mobile or name first")
                       : isSearching
                       ? (isHindi ? "खोजा जा रहा है…" : "Searching…")
                       : ""
                   }
                   value={name}
-                  onChange={(e) => (noPhone || !isFound) && setName(e.target.value)}
-                  required={noPhone || isNew}
-                  disabled={!noPhone && (searchState === "idle" || isSearching)}
+                  onChange={(e) => !isFound && setName(e.target.value)}
+                  required
+                  disabled={!isFound && !isNew && !noPhone && searchState === "idle" && !selectedHouseholdId}
                   error={!!errors.name}
                   helperText={errors.name}
                   startIcon={<PersonIcon fontSize="small" />}
                   InputProps={
-                    isFound && !noPhone
+                    isFound
                       ? {
                           readOnly: true,
                           sx: {
                             bgcolor: "action.hover",
                             "& fieldset": { borderStyle: "dashed !important" },
                           },
+                          endAdornment: (
+                            <Chip
+                              size="small"
+                              color="success"
+                              icon={<CheckCircleIcon />}
+                              label={isHindi ? "सत्यापित प्रोफाइल" : "Linked Profile"}
+                              sx={{ mr: 1, fontWeight: 700 }}
+                            />
+                          ),
+                        }
+                      : isNew
+                      ? {
+                          endAdornment: (
+                            <Chip
+                              size="small"
+                              color="info"
+                              icon={<PersonAddIcon />}
+                              label={isHindi ? "नया प्रोफाइल" : "New Profile"}
+                              sx={{ mr: 1, fontWeight: 700 }}
+                            />
+                          ),
                         }
                       : {}
                   }

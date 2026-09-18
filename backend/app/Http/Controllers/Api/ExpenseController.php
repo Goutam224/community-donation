@@ -35,25 +35,33 @@ class ExpenseController extends Controller
 
         $organizationId = $user->organization_id;
 
+        $filters = $request->only([
+            'search',
+            'event_id',
+            'category',
+            'payment_status',
+            'payment_method',
+            'status',
+            'date_from',
+            'date_to',
+            'per_page',
+        ]);
+
         $expenses = $this->expenseService->list(
             $organizationId,
-            $request->only([
-                'search',
-                'event_id',
-                'category',
-                'payment_status',
-                'payment_method',
-                'status',
-                'date_from',
-                'date_to',
-                'per_page',
-            ])
+            $filters
+        );
+
+        $summary = $this->expenseService->getSummary(
+            $organizationId,
+            $filters
         );
 
         return response()->json([
             'success' => true,
             'message' => 'Expenses retrieved successfully.',
             'data' => $expenses,
+            'summary' => $summary,
         ]);
     }
 

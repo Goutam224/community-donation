@@ -51,6 +51,7 @@ import {
   addExpensePaymentApi,
   deleteExpensePaymentApi,
 } from "../../services/expenseService";
+import useDebounce from "../../hooks/useDebounce";
 
 export default function ExpenseList() {
   const navigate = useNavigate();
@@ -62,6 +63,14 @@ export default function ExpenseList() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [loading, setLoading] = useState(false);
+
+  // Server-side pagination states
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(20);
+  const [totalRows, setTotalRows] = useState(0);
+  const [summaryMetrics, setSummaryMetrics] = useState(null);
+
+  const debouncedSearch = useDebounce(search, 350);
 
   // Modals state
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -81,16 +90,35 @@ export default function ExpenseList() {
   const [payErrors, setPayErrors] = useState({});
 
   useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch, statusFilter]);
+
+  useEffect(() => {
     loadExpenses();
-  }, []);
+  }, [page, rowsPerPage, debouncedSearch, statusFilter]);
 
   const loadExpenses = async () => {
     setLoading(true);
     try {
-      const response = await getExpensesApi();
-      const list = response?.data?.data || response?.data || response || [];
+      const params = {
+        page: page + 1,
+        per_page: rowsPerPage,
+      };
+      if (debouncedSearch.trim()) {
+        params.search = debouncedSearch.trim();
+      }
+      if (statusFilter !== "all") {
+        params.payment_status = statusFilter;
+      }
+      const response = await getExpensesApi(params);
+      const paginator = response?.data;
+      const list = paginator?.data || response?.data?.data || response?.data || response || [];
       const arr = Array.isArray(list) ? list : Array.isArray(list?.data) ? list.data : [];
       setExpenses(arr);
+      setTotalRows(paginator?.total ?? arr.length);
+      if (response?.summary) {
+        setSummaryMetrics(response.summary);
+      }
 
       // Keep active history expense updated if open
       if (activeHistoryExpense) {
@@ -228,10 +256,10 @@ export default function ExpenseList() {
     }
   };
 
-  // Financial KPI Calculations
-  const totalAgreed = expenses.reduce((sum, e) => sum + Number(e.total_amount || e.amount || 0), 0);
-  const totalPaid = expenses.reduce((sum, e) => sum + Number(e.paid_amount || e.amount || 0), 0);
-  const totalRemaining = expenses.reduce((sum, e) => sum + Math.max(0, Number(e.remaining_amount ?? (Number(e.total_amount || e.amount) - Number(e.paid_amount || 0)))), 0);
+  // Financial KPI Calculations (uses backend summary if available)
+  const totalAgreed = summaryMetrics?.totalAgreed ?? expenses.reduce((sum, e) => sum + Number(e.total_amount || e.amount || 0), 0);
+  const totalPaid = summaryMetrics?.totalPaid ?? expenses.reduce((sum, e) => sum + Number(e.paid_amount || e.amount || 0), 0);
+  const totalRemaining = summaryMetrics?.totalRemaining ?? expenses.reduce((sum, e) => sum + Math.max(0, Number(e.remaining_amount ?? (Number(e.total_amount || e.amount) - Number(e.paid_amount || 0)))), 0);
 
   // Table Columns
   const columns = [
@@ -463,23 +491,8 @@ export default function ExpenseList() {
     },
   ];
 
-  // Filtering
-  const filtered = expenses.filter((item) => {
-    const total = Number(item.total_amount || item.amount || 0);
-    const paid = Number(item.paid_amount || item.amount || 0);
-    const remaining = Math.max(0, total - paid);
-
-    if (statusFilter === "fully_paid" && (remaining > 0 || total === 0)) return false;
-    if (statusFilter === "partial" && (remaining === 0 || paid === 0)) return false;
-    if (statusFilter === "unpaid" && paid > 0) return false;
-
-    return (
-      item.description?.toLowerCase().includes(search.toLowerCase()) ||
-      item.vendor_name?.toLowerCase().includes(search.toLowerCase()) ||
-      item.category?.toLowerCase().includes(search.toLowerCase()) ||
-      item.event?.name?.toLowerCase().includes(search.toLowerCase())
-    );
-  });
+  // Server-side filtered and paginated expenses
+  const filtered = expenses;
 
   return (
     <Box sx={{ width: "100%", maxWidth: 1400, mx: "auto" }}>
@@ -683,6 +696,14 @@ export default function ExpenseList() {
         columns={columns}
         rows={filtered}
         loading={loading}
+        totalRows={totalRows}
+        page={page}
+        rowsPerPage={rowsPerPage}
+        onPageChange={(event, newPage) => setPage(newPage)}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(parseInt(event.target.value, 10));
+          setPage(0);
+        }}
         onEdit={can("expenses.create") ? (row) => navigate(`/expenses/${row.id}/edit`) : null}
         onDelete={can("expenses.delete") ? (row) => setDeleteTarget(row) : null}
       />

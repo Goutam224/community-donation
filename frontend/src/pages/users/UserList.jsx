@@ -15,8 +15,15 @@ import AppButton from "../../components/common/AppButton";
 import StatusBadge from "../../components/common/StatusBadge";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import UserPermissionsDialog from "../../components/users/UserPermissionsDialog";
-import { getUsersApi, deleteUserApi, toggleUserVerificationApi } from "../../services/userService";
-import { colors, radius } from "../../design-system";
+import {
+  getUsersApi,
+  deleteUserApi,
+  toggleUserVerificationApi,
+  updateUserPermissionsApi,
+  updateUserApi,
+} from "../../services/userService";
+import useDebounce from "../../hooks/useDebounce";
+import { colors, radius, shadows } from "../../design-system";
 import { useLanguage } from "../../context/LanguageContext";
 import { AuthContext } from "../../context/AuthContext";
 
@@ -32,16 +39,36 @@ export default function UserList() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [permissionsTarget, setPermissionsTarget] = useState(null);
 
+  // Server-side pagination states
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(20);
+  const [totalRows, setTotalRows] = useState(0);
+
+  const debouncedSearch = useDebounce(search, 350);
+
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch]);
+
   useEffect(() => {
     loadUsers();
-  }, []);
+  }, [page, rowsPerPage, debouncedSearch]);
 
   const loadUsers = async () => {
     setLoading(true);
     try {
-      const response = await getUsersApi();
-      const list = response?.data?.data || response?.data || response || [];
+      const params = {
+        page: page + 1,
+        per_page: rowsPerPage,
+      };
+      if (debouncedSearch.trim()) {
+        params.search = debouncedSearch.trim();
+      }
+      const response = await getUsersApi(params);
+      const paginator = response?.data;
+      const list = paginator?.data || response?.data?.data || response?.data || response || [];
       setUsers(Array.isArray(list) ? list : []);
+      setTotalRows(paginator?.total ?? (Array.isArray(list) ? list.length : 0));
     } catch (err) {
       console.warn("Could not load users list", err);
     } finally {
@@ -181,12 +208,7 @@ export default function UserList() {
     },
   ];
 
-  const filtered = users.filter(
-    (item) =>
-      item.name?.toLowerCase().includes(search.toLowerCase()) ||
-      item.email?.toLowerCase().includes(search.toLowerCase()) ||
-      item.role?.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = users;
 
   return (
     <Box sx={{ width: "100%", maxWidth: 1400, mx: "auto" }}>
@@ -215,6 +237,14 @@ export default function UserList() {
         columns={columns}
         rows={filtered}
         loading={loading}
+        totalRows={totalRows}
+        page={page}
+        rowsPerPage={rowsPerPage}
+        onPageChange={(event, newPage) => setPage(newPage)}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(parseInt(event.target.value, 10));
+          setPage(0);
+        }}
         customActions={(row) => (
           <Stack direction="row" spacing={0.5}>
             <Tooltip

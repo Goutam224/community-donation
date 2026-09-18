@@ -30,18 +30,32 @@ class DonationService
 
         if (!empty($filters['search'])) {
             $search = trim($filters['search']);
+            $cleanSearch = preg_replace('/\s+/', ' ', $search);
+            $terms = array_filter(explode(' ', $cleanSearch));
 
-            $query->where(function ($q) use ($search) {
+            $query->where(function ($q) use ($search, $terms) {
                 $q->where(
                     'receipt_number',
                     'like',
                     "%{$search}%"
                 )
-                ->orWhereHas('household', function ($householdQuery) use ($search) {
+                ->orWhere('payment_method', 'like', "%{$search}%")
+                ->orWhereHas('household', function ($householdQuery) use ($search, $terms) {
                     $householdQuery
                         ->where('name', 'like', "%{$search}%")
                         ->orWhere('mobile', 'like', "%{$search}%")
                         ->orWhere('house_number', 'like', "%{$search}%");
+
+                    if (count($terms) > 1) {
+                        $householdQuery->orWhere(function ($sub) use ($terms) {
+                            foreach ($terms as $term) {
+                                $sub->where('name', 'like', "%{$term}%");
+                            }
+                        });
+                    }
+                })
+                ->orWhereHas('event', function ($eventQuery) use ($search) {
+                    $eventQuery->where('name', 'like', "%{$search}%");
                 });
             });
         }
@@ -67,14 +81,17 @@ class DonationService
             );
         }
 
-        if (!empty($filters['payment_status'])) {
+        // Handle payment_status filter (paid, partially_paid, unpaid)
+        $paymentStatus = $filters['payment_status'] ?? (in_array($filters['status'] ?? '', ['paid', 'partially_paid', 'unpaid']) ? $filters['status'] : null);
+        if (!empty($paymentStatus)) {
             $query->where(
                 'payment_status',
-                $filters['payment_status']
+                $paymentStatus
             );
         }
 
-        if (!empty($filters['status'])) {
+        // Handle general record status filter (completed, cancelled, etc.)
+        if (!empty($filters['status']) && !in_array($filters['status'], ['paid', 'partially_paid', 'unpaid', 'all'])) {
             $query->where(
                 'status',
                 $filters['status']
@@ -97,11 +114,59 @@ class DonationService
             );
         }
 
+        $perPage = 20;
+        if (!empty($filters['per_page'])) {
+            if ($filters['per_page'] === 'all' || (int) $filters['per_page'] === -1) {
+                $perPage = 1000;
+            } elseif (is_numeric($filters['per_page'])) {
+                $perPage = max(1, min((int) $filters['per_page'], 200));
+            }
+        }
+
         return $query
             ->latest('donated_at')
-            ->paginate(
-                $filters['per_page'] ?? 20
-            );
+            ->paginate($perPage);
+    }
+
+    /**
+     * Get aggregate summary metrics for donations belonging to an organization.
+     */
+    public function getSummary(int $organizationId, array $filters = []): array
+    {
+        $query = Donation::query()->where('organization_id', $organizationId);
+
+        if (!empty($filters['event_id'])) {
+            $query->where('event_id', $filters['event_id']);
+        }
+
+        if (!empty($filters['household_id'])) {
+            $query->where('household_id', $filters['household_id']);
+        }
+
+        $row = (clone $query)
+            ->selectRaw("
+                COUNT(*) as total_count,
+                COALESCE(SUM(CASE WHEN pledged_amount > 0 THEN pledged_amount ELSE amount END), 0) as pledged,
+                COALESCE(SUM(paid_amount), 0) as paid,
+                SUM(CASE WHEN payment_status = 'paid' THEN 1 ELSE 0 END) as fully_paid_count,
+                SUM(CASE WHEN payment_status = 'partially_paid' THEN 1 ELSE 0 END) as partial_count,
+                SUM(CASE WHEN payment_status = 'unpaid' THEN 1 ELSE 0 END) as unpaid_count
+            ")
+            ->first();
+
+        $pledged = (float) ($row->pledged ?? 0);
+        $paid = (float) ($row->paid ?? 0);
+        $due = max(0.0, round($pledged - $paid, 2));
+
+        return [
+            'pledged' => $pledged,
+            'paid' => $paid,
+            'due' => $due,
+            'totalCount' => (int) ($row->total_count ?? 0),
+            'fullyPaidCount' => (int) ($row->fully_paid_count ?? 0),
+            'partialCount' => (int) ($row->partial_count ?? 0),
+            'unpaidCount' => (int) ($row->unpaid_count ?? 0),
+        ];
     }
 
     /**
@@ -123,50 +188,78 @@ class DonationService
                 | Get Household
                 |--------------------------------------------------------------------------
                 */
+                $household = null;
+                $cleanName = preg_replace('/\s+/', ' ', trim($data['name'] ?? ''));
+                $hasMobile = !empty($data['mobile']);
+                $createNew = !empty($data['create_new_household']);
 
+                // 1. If explicit household_id was passed, verify it belongs to this organization
+                if (!empty($data['household_id'])) {
+                    $household = Household::query()
+                        ->where('organization_id', $organizationId)
+                        ->where('id', $data['household_id'])
+                        ->first();
+                }
 
-            $hasMobile = !empty($data['mobile']);
-
-            if ($hasMobile) {
-                $household = Household::query()
-                    ->where('organization_id', $organizationId)
-                    ->where('mobile', $data['mobile'])
-                    ->first();
-
-                if (!$household) {
-                    // If a soft-deleted household exists with this mobile number, release its mobile
-                    $trashed = Household::onlyTrashed()
+                // 2. If no household by ID, check by mobile if mobile is provided
+                if (!$household && $hasMobile) {
+                    $household = Household::query()
                         ->where('organization_id', $organizationId)
                         ->where('mobile', $data['mobile'])
+                        ->latest('id')
                         ->first();
-                    if ($trashed) {
-                        $trashed->mobile = "{$trashed->mobile}-DEL-{$trashed->id}-" . time();
-                        if ($trashed->alternate_mobile && !str_contains($trashed->alternate_mobile, '-DEL-')) {
-                            $trashed->alternate_mobile = "{$trashed->alternate_mobile}-DEL-{$trashed->id}-" . time();
+
+                    if (!$household) {
+                        // If a soft-deleted household exists with this mobile number, release its mobile
+                        $trashed = Household::onlyTrashed()
+                            ->where('organization_id', $organizationId)
+                            ->where('mobile', $data['mobile'])
+                            ->first();
+                        if ($trashed) {
+                            $trashed->mobile = "{$trashed->mobile}-DEL-{$trashed->id}-" . time();
+                            if ($trashed->alternate_mobile && !str_contains($trashed->alternate_mobile, '-DEL-')) {
+                                $trashed->alternate_mobile = "{$trashed->alternate_mobile}-DEL-{$trashed->id}-" . time();
+                            }
+                            $trashed->saveQuietly();
                         }
-                        $trashed->saveQuietly();
+
+                        $household = Household::create([
+                            'organization_id' => $organizationId,
+                            'name' => $cleanName,
+                            'mobile' => $data['mobile'],
+                            'address' => $data['address'] ?? null,
+                            'status' => 'active',
+                        ]);
+                    }
+                } elseif (!$household) {
+                    // 3. No mobile number provided
+                    // If user did not explicitly request a new household, check if one exists by name (case-insensitive)
+                    if (!$createNew && !empty($cleanName)) {
+                        $household = Household::query()
+                            ->where('organization_id', $organizationId)
+                            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($cleanName)])
+                            ->latest('id')
+                            ->first();
                     }
 
-                    $household = Household::create([
-                        'organization_id' => $organizationId,
-                        'name' => $data['name'],
-                        'mobile' => $data['mobile'],
-                        'address' => $data['address'] ?? null,
-                        'status' => 'active',
-                    ]);
+                    if (!$household) {
+                        $household = Household::create([
+                            'organization_id' => $organizationId,
+                            'name' => $cleanName,
+                            'mobile' => null,
+                            'address' => $data['address'] ?? null,
+                            'status' => 'active',
+                        ]);
+                    }
                 }
-            } else {
-                // If no mobile number is provided, create a household without mobile
-                $household = Household::create([
-                    'organization_id' => $organizationId,
-                    'name' => $data['name'],
-                    'mobile' => null,
-                    'address' => $data['address'] ?? null,
-                    'status' => 'active',
-                ]);
-            }
 
-            $data['household_id'] = $household->id;
+                // If existing household has no address, update it if provided
+                if ($household && empty($household->address) && !empty($data['address'])) {
+                    $household->address = $data['address'];
+                    $household->saveQuietly();
+                }
+
+                $data['household_id'] = $household->id;
 
                 /*
                 |--------------------------------------------------------------------------
