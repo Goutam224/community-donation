@@ -67,7 +67,7 @@ export default function Dashboard() {
     try {
       const [dashRes, donationsRes] = await Promise.allSettled([
         getDashboardApi(),
-        getDonationsApi(),
+        getDonationsApi({ per_page: 20 }),
       ]);
 
       let totalDonationVal = 0;

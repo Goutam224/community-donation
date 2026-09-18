@@ -1,42 +1,63 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { Box, CircularProgress } from "@mui/material";
 
-import Login from "../pages/auth/Login";
-import Register from "../pages/auth/Register";
-import Dashboard from "../pages/dashboard/Dashboard";
 import ProtectedRoute from "./ProtectedRoute";
 import MainLayout from "../layouts/MainLayout";
 
-import HouseholdList from "../pages/households/HouseholdList";
-import HouseholdCreate from "../pages/households/HouseholdCreate";
-import HouseholdView from "../pages/households/HouseholdView";
-import HouseholdEdit from "../pages/households/HouseholdEdit";
+// Lazy-loaded pages for high-performance route code splitting
+const Login = lazy(() => import("../pages/auth/Login"));
+const Register = lazy(() => import("../pages/auth/Register"));
+const Dashboard = lazy(() => import("../pages/dashboard/Dashboard"));
 
-import EventList from "../pages/events/EventList";
-import EventCreate from "../pages/events/EventCreate";
-import EventEdit from "../pages/events/EventEdit";
-import EventView from "../pages/events/EventView";
+const HouseholdList = lazy(() => import("../pages/households/HouseholdList"));
+const HouseholdCreate = lazy(() => import("../pages/households/HouseholdCreate"));
+const HouseholdView = lazy(() => import("../pages/households/HouseholdView"));
+const HouseholdEdit = lazy(() => import("../pages/households/HouseholdEdit"));
 
-import DonationList from "../pages/donations/DonationList";
-import DonationCreate from "../pages/donations/DonationCreate";
-import DonationReceipt from "../pages/donations/DonationReceipt";
-import DonationEdit from "../pages/donations/DonationEdit";
+const EventList = lazy(() => import("../pages/events/EventList"));
+const EventCreate = lazy(() => import("../pages/events/EventCreate"));
+const EventEdit = lazy(() => import("../pages/events/EventEdit"));
+const EventView = lazy(() => import("../pages/events/EventView"));
 
-import DailyCollection from "../pages/reports/DailyCollection";
-import EventFinancialReport from "../pages/reports/EventFinancialReport";
+const DonationList = lazy(() => import("../pages/donations/DonationList"));
+const DonationCreate = lazy(() => import("../pages/donations/DonationCreate"));
+const DonationReceipt = lazy(() => import("../pages/donations/DonationReceipt"));
+const DonationEdit = lazy(() => import("../pages/donations/DonationEdit"));
 
-import ExpenseList from "../pages/expenses/ExpenseList";
-import ExpenseCreate from "../pages/expenses/ExpenseCreate";
-import ExpenseEdit from "../pages/expenses/ExpenseEdit";
+const DailyCollection = lazy(() => import("../pages/reports/DailyCollection"));
+const EventFinancialReport = lazy(() => import("../pages/reports/EventFinancialReport"));
 
-import UserList from "../pages/users/UserList";
-import UserCreate from "../pages/users/UserCreate";
-import PermissionsManagement from "../pages/permissions/PermissionsManagement";
-import OrganizationList from "../pages/organizations/OrganizationList";
+const ExpenseList = lazy(() => import("../pages/expenses/ExpenseList"));
+const ExpenseCreate = lazy(() => import("../pages/expenses/ExpenseCreate"));
+const ExpenseEdit = lazy(() => import("../pages/expenses/ExpenseEdit"));
+
+const UserList = lazy(() => import("../pages/users/UserList"));
+const UserCreate = lazy(() => import("../pages/users/UserCreate"));
+const PermissionsManagement = lazy(() => import("../pages/permissions/PermissionsManagement"));
+const OrganizationList = lazy(() => import("../pages/organizations/OrganizationList"));
+
+function RouteLoadingFallback() {
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: "60vh",
+        width: "100%",
+      }}
+    >
+      <CircularProgress size={36} thickness={4} />
+    </Box>
+  );
+}
 
 export default function AppRoutes() {
   return (
     <BrowserRouter>
-      <Routes>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
         {/* Public Auth & Receipt Routes */}
         <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
@@ -95,6 +116,7 @@ export default function AppRoutes() {
           <Route path="/permissions" element={<PermissionsManagement />} />
         </Route>
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }
