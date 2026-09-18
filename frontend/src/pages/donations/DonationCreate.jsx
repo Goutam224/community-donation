@@ -29,6 +29,7 @@ import {
   ListItemText,
   Avatar,
   IconButton,
+  CircularProgress,
 } from "@mui/material";
 import PhoneIcon from "@mui/icons-material/Phone";
 import PersonIcon from "@mui/icons-material/Person";
@@ -233,6 +234,36 @@ function DonorCardSkeleton() {
         ))}
       </Stack>
     </Box>
+  );
+}
+
+/* ─── NameSearchSkeleton ─────────────────────────────────────────────────── */
+function NameSearchSkeleton() {
+  return (
+    <Stack spacing={1} sx={{ mt: 1 }}>
+      {[1, 2].map((k) => (
+        <Box
+          key={k}
+          sx={{
+            p: 1.5,
+            borderRadius: 2.5,
+            border: "1px solid",
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          }}
+        >
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <Skeleton variant="circular" width={38} height={38} />
+            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+              <Skeleton width="45%" height={18} sx={{ mb: 0.5 }} />
+              <Skeleton width="65%" height={14} sx={{ mb: 0.5 }} />
+              <Skeleton width="32%" height={14} />
+            </Box>
+            <Skeleton variant="rounded" width={60} height={28} sx={{ borderRadius: 2 }} />
+          </Stack>
+        </Box>
+      ))}
+    </Stack>
   );
 }
 
@@ -505,6 +536,7 @@ export default function DonationCreate() {
     const val = e.target.value;
     setNameSearchQuery(val);
     clearTimeout(nameSearchDebounceRef.current);
+    setCreateNewHousehold(false);
 
     if (!val.trim()) {
       setNameSearchResults([]);
@@ -522,10 +554,11 @@ export default function DonationCreate() {
         setNameSearchResults(Array.isArray(list) ? list : []);
       } catch (err) {
         console.error("Name search failed:", err);
+        setNameSearchResults([]);
       } finally {
         setIsSearchingName(false);
       }
-    }, 300);
+    }, 250);
   };
 
   const handleSelectDonor = (item) => {
@@ -887,18 +920,7 @@ export default function DonationCreate() {
                               ? {
                                   endAdornment: (
                                     <Box sx={{ pr: 1, display: "flex", alignItems: "center" }}>
-                                      <Box
-                                        sx={{
-                                          width: 16,
-                                          height: 16,
-                                          border: "2.5px solid",
-                                          borderColor: "primary.main",
-                                          borderTopColor: "transparent",
-                                          borderRadius: "50%",
-                                          animation: "spin 0.7s linear infinite",
-                                          "@keyframes spin": { to: { transform: "rotate(360deg)" } },
-                                        }}
-                                      />
+                                      <CircularProgress size={18} thickness={5} />
                                     </Box>
                                   ),
                                 }
@@ -906,8 +928,36 @@ export default function DonationCreate() {
                           }
                         />
 
-                        {/* Search Results List */}
-                        {nameSearchResults.length > 0 && (
+                        {/* If user selected to create brand new profile */}
+                        {createNewHousehold && name && (
+                          <Alert severity="success" icon={<PersonAddIcon />} sx={{ borderRadius: 2.5, mt: 1.5 }}>
+                            <Typography variant="body2" fontWeight={700}>
+                              {isHindi ? `नया दानदाता प्रोफाइल: "${name}"` : `New Donor Profile: "${name}"`}
+                            </Typography>
+                            <Typography variant="caption">
+                              {isHindi
+                                ? "यह प्रोफाइल नए परिवार के रूप में दर्ज होगी। दाईं ओर बाकी विवरण भरें।"
+                                : "Will be registered as a new donor profile. Fill in donation details on the right."}
+                            </Typography>
+                          </Alert>
+                        )}
+
+                        {/* 1. Loading Skeleton while searching */}
+                        {isSearchingName && (
+                          <Box sx={{ mt: 1 }}>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 0.5, fontWeight: 600 }}
+                            >
+                              {isHindi ? "खोजा जा रहा है..." : "Searching donors..."}
+                            </Typography>
+                            <NameSearchSkeleton />
+                          </Box>
+                        )}
+
+                        {/* 2. Results found: instantly display donor cards */}
+                        {!isSearchingName && nameSearchResults.length > 0 && (
                           <Box sx={{ mt: 1 }}>
                             <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ mb: 1, display: "block" }}>
                               {isHindi
@@ -975,35 +1025,73 @@ export default function DonationCreate() {
                                 </Box>
                               ))}
                             </Stack>
+
+                            {/* Option to create new even if matches exist */}
+                            {nameSearchQuery.trim().length >= 2 && (
+                              <Box sx={{ pt: 1.5 }}>
+                                <Button
+                                  variant="text"
+                                  color="primary"
+                                  size="small"
+                                  fullWidth
+                                  startIcon={<PersonAddIcon fontSize="small" />}
+                                  onClick={() => handleCreateNewWithName(nameSearchQuery)}
+                                  sx={{
+                                    borderRadius: 2,
+                                    fontWeight: 600,
+                                    textTransform: "none",
+                                    fontSize: "0.8rem",
+                                    color: "text.secondary",
+                                    "&:hover": { color: "primary.main", bgcolor: "action.hover" },
+                                  }}
+                                >
+                                  {isHindi
+                                    ? `इनमें से कोई नहीं? नया प्रोफाइल बनाएं: "${nameSearchQuery.trim()}"`
+                                    : `None of these? Create as New Donor: "${nameSearchQuery.trim()}"`}
+                                </Button>
+                              </Box>
+                            )}
                           </Box>
                         )}
 
-                        {/* Option to create brand new profile with typed name */}
-                        {nameSearchQuery.trim().length >= 2 && (
-                          <Box sx={{ pt: 1 }}>
+                        {/* 3. Not found: show alert AND create button */}
+                        {!isSearchingName && nameSearchQuery.trim().length >= 1 && nameSearchResults.length === 0 && (
+                          <Box sx={{ mt: 1.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
+                            <Alert severity="info" sx={{ borderRadius: 2.5 }}>
+                              <Typography variant="body2" fontWeight={700}>
+                                {isHindi ? "कोई पुराना रिकॉर्ड नहीं मिला" : "No existing donor found"}
+                              </Typography>
+                              <Typography variant="caption">
+                                {isHindi
+                                  ? `"${nameSearchQuery.trim()}" नाम से कोई पुराना दानदाता पंजीकृत नहीं है। नया प्रोफाइल बनाने के लिए नीचे दिए गए बटन पर क्लिक करें।`
+                                  : `No profile matches "${nameSearchQuery.trim()}". Click the button below to register as a new donor.`}
+                              </Typography>
+                            </Alert>
+
                             <Button
-                              variant="outlined"
+                              variant="contained"
                               color="primary"
                               fullWidth
+                              size="medium"
                               startIcon={<PersonAddIcon />}
                               onClick={() => handleCreateNewWithName(nameSearchQuery)}
                               sx={{
                                 borderRadius: 2.5,
-                                py: 1,
+                                py: 1.2,
                                 fontWeight: 700,
                                 textTransform: "none",
-                                borderStyle: "dashed",
+                                boxShadow: 2,
                               }}
                             >
                               {isHindi
-                                ? `+ नया दानदाता प्रोफाइल बनाएं: "${nameSearchQuery.trim()}"`
+                                ? `+ नया दानदाता बनाएं: "${nameSearchQuery.trim()}"`
                                 : `+ Create as New Donor: "${nameSearchQuery.trim()}"`}
                             </Button>
                           </Box>
                         )}
 
-                        {/* Empty state prompt for name search */}
-                        {!nameSearchQuery.trim() && (
+                        {/* 4. Empty state prompt for name search */}
+                        {!nameSearchQuery.trim() && !isSearchingName && !createNewHousehold && (
                           <Box
                             sx={{
                               py: 3,
@@ -1023,19 +1111,6 @@ export default function DonationCreate() {
                               ? "दानदाता का नाम टाइप करें (जैसे 'विकास पटेल')"
                               : "Type donor name to search existing records (e.g. 'Vikas Patel')"}
                           </Box>
-                        )}
-
-                        {nameSearchQuery.trim().length >= 2 && nameSearchResults.length === 0 && !isSearchingName && (
-                          <Alert severity="info" sx={{ borderRadius: 2.5 }}>
-                            <Typography variant="body2" fontWeight={700}>
-                              {isHindi ? "कोई पुराना रिकॉर्ड नहीं मिला" : "No existing record found"}
-                            </Typography>
-                            <Typography variant="caption">
-                              {isHindi
-                                ? `"${nameSearchQuery.trim()}" नाम से कोई परिवार नहीं है। ऊपर दिए गए बटन से नया प्रोफाइल बना सकते हैं।`
-                                : `No profile matches "${nameSearchQuery.trim()}". You can click the button above to create a new profile.`}
-                            </Typography>
-                          </Alert>
                         )}
                       </>
                     )}
