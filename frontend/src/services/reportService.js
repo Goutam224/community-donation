@@ -35,3 +35,14 @@ export const getEventFinancialReportApi = (params = {}) => {
   return api.get("/reports/event-financials", { params });
 };
 
+/**
+ * Download daily collection statement PDF.
+ */
+export const downloadDailyCollectionPdfApi = async (params = {}) => {
+  const response = await api.get("/reports/daily-collection/pdf", {
+    params,
+    responseType: "blob",
+  });
+  return response;
+};
+

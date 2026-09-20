@@ -123,9 +123,15 @@ class DonationService
             }
         }
 
-        return $query
-            ->latest('donated_at')
-            ->paginate($perPage);
+        $sort = $filters['sort_by'] ?? $filters['order_by'] ?? 'latest_entry';
+        if ($sort === 'donated_at') {
+            $query->orderBy('donated_at', 'desc')->orderBy('id', 'desc');
+        } else {
+            // Default: newest entered donation on top (descending by entry id and created_at)
+            $query->orderBy('id', 'desc');
+        }
+
+        return $query->paginate($perPage);
     }
 
     /**

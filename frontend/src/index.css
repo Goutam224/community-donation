@@ -52,3 +52,22 @@ a {
   text-decoration: none;
   color: inherit;
 }
+
+/* Global Print Styles */
+@media print {
+  .no-print,
+  nav,
+  header,
+  aside,
+  .MuiDrawer-root,
+  .MuiAppBar-root {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

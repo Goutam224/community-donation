@@ -54,5 +54,13 @@ export const deleteExpensePaymentApi = async (expenseId, paymentId) => {
   return response.data;
 };
 
-
-
+/**
+ * Download expense & vendor disbursement statement PDF.
+ */
+export const downloadExpenseStatementPdfApi = async (params = {}) => {
+  const response = await api.get("/expenses/pdf", {
+    params,
+    responseType: "blob",
+  });
+  return response;
+};

@@ -104,6 +104,7 @@ export default function AppRoutes() {
 
           {/* Expenses */}
           <Route path="/expenses" element={<ExpenseList />} />
+          <Route path="/reports/expenses" element={<ExpenseList />} />
           <Route path="/expenses/create" element={<ExpenseCreate />} />
           <Route path="/expenses/:id/edit" element={<ExpenseEdit />} />
 

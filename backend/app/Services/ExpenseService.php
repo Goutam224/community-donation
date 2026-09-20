@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Event;
 use App\Models\Expense;
 use App\Models\ExpensePayment;
+use App\Models\Organization;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -150,6 +152,10 @@ class ExpenseService
             );
         }
 
+        if (!empty($filters['vendor_name'])) {
+            $query->where('vendor_name', $filters['vendor_name']);
+        }
+
         $perPage = 20;
         if (!empty($filters['per_page'])) {
             if ($filters['per_page'] === 'all' || (int) $filters['per_page'] === -1) {
@@ -160,7 +166,8 @@ class ExpenseService
         }
 
         return $query
-            ->latest('expense_date')
+            ->orderBy('expense_date', 'desc')
+            ->orderBy('id', 'desc')
             ->paginate($perPage);
     }
 
@@ -173,6 +180,21 @@ class ExpenseService
 
         if (!empty($filters['event_id'])) {
             $query->where('event_id', $filters['event_id']);
+        }
+        if (!empty($filters['date_from'])) {
+            $query->whereDate('expense_date', '>=', $filters['date_from']);
+        }
+        if (!empty($filters['date_to'])) {
+            $query->whereDate('expense_date', '<=', $filters['date_to']);
+        }
+        if (!empty($filters['payment_status'])) {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+        if (!empty($filters['category'])) {
+            $query->where('category', $filters['category']);
+        }
+        if (!empty($filters['vendor_name'])) {
+            $query->where('vendor_name', $filters['vendor_name']);
         }
 
         $row = (clone $query)
@@ -187,12 +209,216 @@ class ExpenseService
         $paid = (float) ($row->total_paid ?? 0);
         $remaining = max(0.0, round($agreed - $paid, 2));
 
+        $vendors = $this->getVendorSummary($organizationId, $filters);
+        $events = $this->getEventSummary($organizationId, $filters);
+
         return [
             'totalAgreed' => $agreed,
             'totalPaid' => $paid,
             'totalRemaining' => $remaining,
             'totalCount' => (int) ($row->total_count ?? 0),
+            'vendors' => $vendors,
+            'events' => $events,
         ];
+    }
+
+    /**
+     * Get vendor-wise summary of expenses (how much contracted, how much paid, how much remaining).
+     */
+    public function getVendorSummary(int $organizationId, array $filters = []): array
+    {
+        $query = Expense::query()
+            ->where('organization_id', $organizationId)
+            ->with('event');
+
+        if (!empty($filters['event_id'])) {
+            $query->where('event_id', $filters['event_id']);
+        }
+        if (!empty($filters['date_from'])) {
+            $query->whereDate('expense_date', '>=', $filters['date_from']);
+        }
+        if (!empty($filters['date_to'])) {
+            $query->whereDate('expense_date', '<=', $filters['date_to']);
+        }
+        if (!empty($filters['category'])) {
+            $query->where('category', $filters['category']);
+        }
+        if (!empty($filters['payment_status'])) {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+
+        $expenses = $query->get();
+
+        $grouped = $expenses->groupBy(function ($e) {
+            $name = trim($e->vendor_name ?? '');
+            return $name !== '' ? $name : 'Direct / Counter';
+        });
+
+        $vendorList = [];
+        foreach ($grouped as $vendorName => $items) {
+            $totalBilled = (float) $items->sum(function ($e) {
+                return (float) ($e->total_amount > 0 ? $e->total_amount : $e->amount);
+            });
+            $totalPaid = (float) $items->sum(function ($e) {
+                return (float) ($e->paid_amount > 0 ? $e->paid_amount : $e->amount);
+            });
+            $totalDue = max(0.0, round($totalBilled - $totalPaid, 2));
+            $eventNames = $items->pluck('event.name')->filter()->unique()->values()->all();
+
+            $status = 'unpaid';
+            if ($totalPaid >= $totalBilled && $totalBilled > 0) {
+                $status = 'fully_paid';
+            } elseif ($totalPaid > 0) {
+                $status = 'partial';
+            }
+
+            $vendorList[] = [
+                'vendor_name' => $vendorName,
+                'count' => $items->count(),
+                'total_amount' => $totalBilled,
+                'paid_amount' => $totalPaid,
+                'remaining_amount' => $totalDue,
+                'payment_progress_percentage' => $totalBilled > 0 ? round(($totalPaid / $totalBilled) * 100, 1) : 100.0,
+                'status' => $status,
+                'events' => $eventNames,
+                'latest_expense_date' => $items->max('expense_date'),
+            ];
+        }
+
+        usort($vendorList, function ($a, $b) {
+            return $b['total_amount'] <=> $a['total_amount'];
+        });
+
+        return $vendorList;
+    }
+
+    /**
+     * Get event-wise summary of expenses.
+     */
+    public function getEventSummary(int $organizationId, array $filters = []): array
+    {
+        $query = Expense::query()
+            ->where('organization_id', $organizationId)
+            ->with('event');
+
+        if (!empty($filters['date_from'])) {
+            $query->whereDate('expense_date', '>=', $filters['date_from']);
+        }
+        if (!empty($filters['date_to'])) {
+            $query->whereDate('expense_date', '<=', $filters['date_to']);
+        }
+        if (!empty($filters['payment_status'])) {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+
+        $expenses = $query->get();
+
+        $grouped = $expenses->groupBy('event_id');
+        $eventList = [];
+
+        foreach ($grouped as $eventId => $items) {
+            $first = $items->first();
+            $eventName = $first->event->name ?? 'General / Non-Event';
+
+            $totalBilled = (float) $items->sum(function ($e) {
+                return (float) ($e->total_amount > 0 ? $e->total_amount : $e->amount);
+            });
+            $totalPaid = (float) $items->sum(function ($e) {
+                return (float) ($e->paid_amount > 0 ? $e->paid_amount : $e->amount);
+            });
+            $totalDue = max(0.0, round($totalBilled - $totalPaid, 2));
+
+            $eventList[] = [
+                'event_id' => $eventId,
+                'event_name' => $eventName,
+                'count' => $items->count(),
+                'total_amount' => $totalBilled,
+                'paid_amount' => $totalPaid,
+                'remaining_amount' => $totalDue,
+                'payment_progress_percentage' => $totalBilled > 0 ? round(($totalPaid / $totalBilled) * 100, 1) : 100.0,
+            ];
+        }
+
+        usort($eventList, function ($a, $b) {
+            return $b['total_amount'] <=> $a['total_amount'];
+        });
+
+        return $eventList;
+    }
+
+    /**
+     * Generate PDF statement for expenses with vendor breakdown and event summary.
+     */
+    public function expenseStatementPdf(
+        int $organizationId,
+        array $filters = []
+    ) {
+        $organization = Organization::find($organizationId);
+
+        // Fetch full query for PDF statement (no pagination)
+        $query = Expense::query()
+            ->where('organization_id', $organizationId)
+            ->with(['event', 'payer', 'payments']);
+
+        if (!empty($filters['search'])) {
+            $search = trim($filters['search']);
+            $query->where(function ($q) use ($search) {
+                $q->where('category', 'like', "%{$search}%")
+                    ->orWhere('vendor_name', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%")
+                    ->orWhere('reference_number', 'like', "%{$search}%");
+            });
+        }
+        if (!empty($filters['event_id'])) {
+            $query->where('event_id', $filters['event_id']);
+        }
+        if (!empty($filters['vendor_name'])) {
+            $query->where('vendor_name', $filters['vendor_name']);
+        }
+        if (!empty($filters['category'])) {
+            $query->where('category', $filters['category']);
+        }
+        if (!empty($filters['payment_status'])) {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+        if (!empty($filters['date_from'])) {
+            $query->whereDate('expense_date', '>=', $filters['date_from']);
+        }
+        if (!empty($filters['date_to'])) {
+            $query->whereDate('expense_date', '<=', $filters['date_to']);
+        }
+
+        $expenses = $query
+            ->orderBy('expense_date', 'desc')
+            ->orderBy('id', 'desc')
+            ->get();
+
+        $summary = $this->getSummary($organizationId, $filters);
+        $vendors = $this->getVendorSummary($organizationId, $filters);
+        $events = $this->getEventSummary($organizationId, $filters);
+
+        $eventName = null;
+        if (!empty($filters['event_id'])) {
+            $evt = Event::where('organization_id', $organizationId)->find($filters['event_id']);
+            $eventName = $evt ? $evt->name : null;
+        }
+
+        $pdf = Pdf::loadView(
+            'pdf.expense_statement',
+            [
+                'organization' => $organization,
+                'expenses' => $expenses,
+                'summary' => $summary,
+                'vendors' => $vendors,
+                'events' => $events,
+                'filters' => $filters,
+                'eventName' => $eventName,
+            ]
+        );
+
+        $pdf->setPaper('A4', 'portrait');
+
+        return $pdf;
     }
 
     /**

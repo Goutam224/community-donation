@@ -1265,8 +1265,13 @@ export default function DonationCreate() {
                   <Box
                     sx={{
                       display: "grid",
-                      gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+                      gridTemplateColumns: { xs: "repeat(3, minmax(130px, 1fr))", sm: "repeat(3, 1fr)" },
                       gap: 1.5,
+                      overflowX: { xs: "auto", sm: "visible" },
+                      pb: { xs: 1, sm: 0 },
+                      WebkitOverflowScrolling: "touch",
+                      scrollbarWidth: "none",
+                      "&::-webkit-scrollbar": { display: "none" },
                     }}
                   >
                     {/* Mode 1: Full Payment */}

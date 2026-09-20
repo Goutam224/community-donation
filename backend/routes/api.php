@@ -237,6 +237,11 @@ Route::middleware('auth:sanctum')
             'dailyCollection',
         ]);
 
+        Route::get('/daily-collection/pdf', [
+            DonationReportController::class,
+            'dailyCollectionPdf',
+        ]);
+
         Route::get('/event-financials', [
             DonationReportController::class,
             'eventFinancials',
@@ -255,6 +260,11 @@ Route::middleware('auth:sanctum')
         Route::post('/', [
             ExpenseController::class,
             'store',
+        ]);
+
+        Route::get('/pdf', [
+            ExpenseController::class,
+            'downloadPdf',
         ]);
 
         Route::get('/{id}', [

@@ -16,6 +16,12 @@ import {
   Divider,
   MenuItem,
   CircularProgress,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import PaymentsIcon from "@mui/icons-material/Payments";
@@ -31,12 +37,20 @@ import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import DeleteIcon from "@mui/icons-material/Delete";
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import DescriptionIcon from "@mui/icons-material/Description";
+import PrintIcon from "@mui/icons-material/Print";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import EventIcon from "@mui/icons-material/Event";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import toast from "react-hot-toast";
 
 import PageHeader from "../../components/common/PageHeader";
 import SearchToolbar from "../../components/common/SearchToolbar";
 import AppTable from "../../components/common/AppTable";
+import AppCard from "../../components/common/AppCard";
 import AppButton from "../../components/common/AppButton";
 import AppInput from "../../components/common/AppInput";
 import StatusBadge from "../../components/common/StatusBadge";
@@ -50,19 +64,31 @@ import {
   deleteExpenseApi,
   addExpensePaymentApi,
   deleteExpensePaymentApi,
+  downloadExpenseStatementPdfApi,
 } from "../../services/expenseService";
+import { getEventsApi } from "../../services/eventService";
 import useDebounce from "../../hooks/useDebounce";
 
 export default function ExpenseList() {
   const navigate = useNavigate();
   const { t, isHindi } = useLanguage();
-  const { can } = useContext(AuthContext);
+  const { user, can } = useContext(AuthContext);
   const fileInputRef = useRef(null);
 
   const [expenses, setExpenses] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [loading, setLoading] = useState(false);
+
+  // Event & Date Filters
+  const [events, setEvents] = useState([]);
+  const [selectedEventId, setSelectedEventId] = useState("");
+  const [quickDateFilter, setQuickDateFilter] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [selectedVendor, setSelectedVendor] = useState("");
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [showVendorSummary, setShowVendorSummary] = useState(true);
 
   // Server-side pagination states
   const [page, setPage] = useState(0);
@@ -89,13 +115,61 @@ export default function ExpenseList() {
   });
   const [payErrors, setPayErrors] = useState({});
 
-  useEffect(() => {
-    setPage(0);
-  }, [debouncedSearch, statusFilter]);
+  // Date helper functions
+  const getTodayStr = () => new Date().toISOString().slice(0, 10);
+  const getYesterdayStr = () => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return d.toISOString().slice(0, 10);
+  };
+  const getDaysAgoStr = (days) => {
+    const d = new Date();
+    d.setDate(d.getDate() - days);
+    return d.toISOString().slice(0, 10);
+  };
+  const getMonthStartStr = () => {
+    const d = new Date();
+    d.setDate(1);
+    return d.toISOString().slice(0, 10);
+  };
 
-  useEffect(() => {
-    loadExpenses();
-  }, [page, rowsPerPage, debouncedSearch, statusFilter]);
+  const handleQuickDateFilter = (preset) => {
+    setQuickDateFilter(preset);
+    const today = getTodayStr();
+    let from = "";
+    let to = "";
+
+    if (preset === "all") {
+      from = "";
+      to = "";
+    } else if (preset === "today") {
+      from = today;
+      to = today;
+    } else if (preset === "yesterday") {
+      from = getYesterdayStr();
+      to = getYesterdayStr();
+    } else if (preset === "week") {
+      from = getDaysAgoStr(6);
+      to = today;
+    } else if (preset === "month") {
+      from = getMonthStartStr();
+      to = today;
+    }
+
+    setDateFrom(from);
+    setDateTo(to);
+    setPage(0);
+  };
+
+  const loadEvents = async () => {
+    try {
+      const res = await getEventsApi();
+      const list = res?.data?.data || res?.data || res || [];
+      setEvents(Array.isArray(list) ? list : []);
+    } catch (err) {
+      console.error("Failed to load events", err);
+    }
+  };
 
   const loadExpenses = async () => {
     setLoading(true);
@@ -104,12 +178,13 @@ export default function ExpenseList() {
         page: page + 1,
         per_page: rowsPerPage,
       };
-      if (debouncedSearch.trim()) {
-        params.search = debouncedSearch.trim();
-      }
-      if (statusFilter !== "all") {
-        params.payment_status = statusFilter;
-      }
+      if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+      if (statusFilter !== "all") params.payment_status = statusFilter;
+      if (selectedEventId) params.event_id = selectedEventId;
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      if (selectedVendor) params.vendor_name = selectedVendor;
+
       const response = await getExpensesApi(params);
       const paginator = response?.data;
       const list = paginator?.data || response?.data?.data || response?.data || response || [];
@@ -130,6 +205,66 @@ export default function ExpenseList() {
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    loadEvents();
+  }, []);
+
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch, statusFilter, selectedEventId, dateFrom, dateTo, selectedVendor]);
+
+  useEffect(() => {
+    loadExpenses();
+  }, [page, rowsPerPage, debouncedSearch, statusFilter, selectedEventId, dateFrom, dateTo, selectedVendor]);
+
+  const handleDownloadPdf = async () => {
+    try {
+      setDownloadingPdf(true);
+      toast.loading(
+        isHindi ? "PDF व्यय विवरणी तैयार हो रही है..." : "Generating expense statement PDF...",
+        { id: "expense-pdf-toast" }
+      );
+
+      const params = {};
+      if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+      if (statusFilter !== "all") params.payment_status = statusFilter;
+      if (selectedEventId) params.event_id = selectedEventId;
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      if (selectedVendor) params.vendor_name = selectedVendor;
+
+      const res = await downloadExpenseStatementPdfApi(params);
+      const blob = new Blob([res.data], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const dateSuffix =
+        dateFrom && dateTo
+          ? `_${dateFrom}${dateTo !== dateFrom ? `_to_${dateTo}` : ""}`
+          : `_${new Date().toISOString().slice(0, 10)}`;
+      link.setAttribute("download", `Expense_Statement${dateSuffix}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.parentNode.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      toast.success(isHindi ? "PDF सफलतापूर्वक डाउनलोड हो गई!" : "PDF downloaded successfully!", {
+        id: "expense-pdf-toast",
+      });
+    } catch (err) {
+      console.error("PDF download error", err);
+      toast.error(isHindi ? "PDF डाउनलोड करने में त्रुटि हुई" : "Failed to download PDF", {
+        id: "expense-pdf-toast",
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
   };
 
   const handleDeleteConfirm = async () => {
@@ -496,22 +631,112 @@ export default function ExpenseList() {
 
   return (
     <Box sx={{ width: "100%", maxWidth: 1400, mx: "auto" }}>
-      <PageHeader
-        title={t("expenses.title", "Community Expenses & Vendor Bookings")}
-        subtitle={isHindi ? "विक्रेता अनुबंध, अग्रिम भुगतान, किश्त वितरण व बकाया राशि प्रबंधित करें" : "Manage vendor contracts, advance payments, multi-installment disbursements, and pending dues"}
-        icon={<PaymentsIcon />}
-        action={
-          can("expenses.create") ? (
-            <AppButton
-              variant="gradient"
-              startIcon={<AddIcon />}
-              onClick={() => navigate("/expenses/create")}
+      {/* ── SCREEN HEADER (HIDDEN ON PRINT) ── */}
+      <Box className="no-print">
+        <PageHeader
+          title={t("expenses.title", "Community Expenses & Vendor Bookings")}
+          subtitle={
+            isHindi
+              ? "विक्रेता अनुबंध, अग्रिम भुगतान, किश्त वितरण व बकाया राशि प्रबंधित करें"
+              : "Manage vendor contracts, advance payments, multi-installment disbursements, and pending dues"
+          }
+          icon={<PaymentsIcon />}
+          action={
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(3, auto)" },
+                gap: 1,
+                width: { xs: "100%", sm: "auto" },
+                mt: { xs: 1.5, sm: 0 },
+              }}
             >
-              {t("expenses.add_button", "Record Expense / Booking")}
-            </AppButton>
-          ) : null
-        }
-      />
+              <AppButton
+                fullWidth
+                variant="secondary"
+                size="small"
+                disabled={downloadingPdf || loading}
+                startIcon={
+                  downloadingPdf ? (
+                    <CircularProgress size={16} color="inherit" />
+                  ) : (
+                    <PictureAsPdfIcon sx={{ color: "#EF4444" }} />
+                  )
+                }
+                onClick={handleDownloadPdf}
+              >
+                {downloadingPdf
+                  ? isHindi ? "तैयार हो रहा..." : "Generating..."
+                  : isHindi ? "PDF स्टेटमेंट" : "PDF Statement"}
+              </AppButton>
+
+              <AppButton
+                fullWidth
+                variant="secondary"
+                size="small"
+                startIcon={<PrintIcon />}
+                onClick={handlePrint}
+              >
+                {isHindi ? "प्रिंट शीट" : "Print Sheet"}
+              </AppButton>
+
+              {can("expenses.create") && (
+                <AppButton
+                  fullWidth
+                  variant="gradient"
+                  size="small"
+                  startIcon={<AddIcon />}
+                  onClick={() => navigate("/expenses/create")}
+                  sx={{ gridColumn: { xs: "span 2", sm: "auto" } }}
+                >
+                  {t("expenses.add_button", "Record Expense / Booking")}
+                </AppButton>
+              )}
+            </Box>
+          }
+        />
+      </Box>
+
+      {/* ── PRINT-ONLY HEADER ── */}
+      <Box
+        className="print-only"
+        sx={{
+          display: "none",
+          "@media print": { display: "block", mb: 2.5, textAlign: "center" },
+        }}
+      >
+        <Typography variant="h5" fontWeight={900} sx={{ textTransform: "uppercase", color: "#C2410C", letterSpacing: 0.5 }}>
+          {user?.organization?.name || "Community Donation Management"}
+        </Typography>
+        <Box
+          sx={{
+            display: "inline-block",
+            bgcolor: "#FFEDD5",
+            color: "#9A3412",
+            border: "1px solid #FDBA74",
+            px: 2,
+            py: 0.5,
+            borderRadius: 1,
+            fontWeight: 800,
+            fontSize: "0.85rem",
+            textTransform: "uppercase",
+            my: 1,
+          }}
+        >
+          {isHindi ? "व्यय व विक्रेता भुगतान विवरणी" : "Expense & Vendor Disbursement Statement"}
+        </Box>
+        <Typography variant="body2" color="text.secondary" fontWeight={600}>
+          {isHindi ? "अवधि / तारीख" : "Period / Date"}:{" "}
+          {dateFrom && dateTo
+            ? `${dateFrom} ${isHindi ? "से" : "to"} ${dateTo}`
+            : (isHindi ? "सभी दर्ज व्यय" : "All Recorded Expenses")}{" "}
+          {selectedEventId && events.find((e) => String(e.id) === String(selectedEventId))
+            ? `• Event: ${events.find((e) => String(e.id) === String(selectedEventId)).name}`
+            : ""}
+          {selectedVendor ? ` • Vendor: ${selectedVendor}` : ""}
+        </Typography>
+        <Divider sx={{ my: 1.5 }} />
+      </Box>
 
       {/* ── TOP KPI SUMMARY CARDS ── */}
       <Box
@@ -519,7 +744,7 @@ export default function ExpenseList() {
           display: "grid",
           gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
           gap: 2.5,
-          mb: 3.5,
+          mb: 3,
         }}
       >
         {/* Total Committed */}
@@ -545,7 +770,7 @@ export default function ExpenseList() {
               ₹{totalAgreed.toLocaleString("en-IN")}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {expenses.length} {isHindi ? "कुल खर्च प्रविष्टियां" : "expense entries"}
+              {totalRows || expenses.length} {isHindi ? "कुल खर्च प्रविष्टियां" : "expense entries"}
             </Typography>
           </Box>
           <Box
@@ -587,7 +812,9 @@ export default function ExpenseList() {
               ₹{totalPaid.toLocaleString("en-IN")}
             </Typography>
             <Typography variant="caption" color="success.dark">
-              {totalAgreed > 0 ? `${Math.round((totalPaid / totalAgreed) * 100)}% ${isHindi ? "बजट का भुगतान" : "of total budget"}` : "100%"}
+              {totalAgreed > 0
+                ? `${Math.round((totalPaid / totalAgreed) * 100)}% ${isHindi ? "बजट का भुगतान" : "of total budget"}`
+                : "100%"}
             </Typography>
           </Box>
           <Box
@@ -627,14 +854,25 @@ export default function ExpenseList() {
           }}
         >
           <Box>
-            <Typography variant="caption" fontWeight={700} color={totalRemaining > 0 ? "warning.dark" : "text.secondary"} textTransform="uppercase">
+            <Typography
+              variant="caption"
+              fontWeight={700}
+              color={totalRemaining > 0 ? "warning.dark" : "text.secondary"}
+              textTransform="uppercase"
+            >
               {isHindi ? "शेष बकाया राशि" : "Pending Balance / Due"}
             </Typography>
-            <Typography variant="h4" fontWeight={900} sx={{ color: totalRemaining > 0 ? "warning.dark" : "text.primary", my: 0.5 }}>
+            <Typography
+              variant="h4"
+              fontWeight={900}
+              sx={{ color: totalRemaining > 0 ? "warning.dark" : "text.primary", my: 0.5 }}
+            >
               ₹{totalRemaining.toLocaleString("en-IN")}
             </Typography>
             <Typography variant="caption" color={totalRemaining > 0 ? "warning.dark" : "text.secondary"}>
-              {totalRemaining > 0 ? (isHindi ? "भविष्य की किश्तें बाकी हैं" : "Pending future installments") : (isHindi ? "सभी खर्च पूर्ण चुकता" : "All expenses settled")}
+              {totalRemaining > 0
+                ? (isHindi ? "भविष्य की किश्तें बाकी हैं" : "Pending future installments")
+                : (isHindi ? "सभी खर्च पूर्ण चुकता" : "All expenses settled")}
             </Typography>
           </Box>
           <Box
@@ -654,59 +892,732 @@ export default function ExpenseList() {
         </Paper>
       </Box>
 
-      {/* ── FILTER CHIPS & SEARCH ── */}
-      <Stack direction="row" spacing={1} sx={{ mb: 2.5, flexWrap: "wrap", gap: 1 }}>
-        <Chip
-          label={`${isHindi ? "सभी" : "All"} (${expenses.length})`}
-          onClick={() => setStatusFilter("all")}
-          color={statusFilter === "all" ? "primary" : "default"}
-          variant={statusFilter === "all" ? "filled" : "outlined"}
-          sx={{ fontWeight: 700 }}
-        />
-        <Chip
-          label={`🟡 ${isHindi ? "अग्रिम / आंशिक" : "Advance / Partial"}`}
-          onClick={() => setStatusFilter("partial")}
-          color={statusFilter === "partial" ? "warning" : "default"}
-          variant={statusFilter === "partial" ? "filled" : "outlined"}
-          sx={{ fontWeight: 700 }}
-        />
-        <Chip
-          label={`🟢 ${isHindi ? "पूर्ण चुकता" : "Fully Settled"}`}
-          onClick={() => setStatusFilter("fully_paid")}
-          color={statusFilter === "fully_paid" ? "success" : "default"}
-          variant={statusFilter === "fully_paid" ? "filled" : "outlined"}
-          sx={{ fontWeight: 700 }}
-        />
-        <Chip
-          label={`⚪ ${isHindi ? "अदत्त / बाकी" : "Unpaid"}`}
-          onClick={() => setStatusFilter("unpaid")}
-          color={statusFilter === "unpaid" ? "default" : "default"}
-          variant={statusFilter === "unpaid" ? "filled" : "outlined"}
-          sx={{ fontWeight: 700 }}
-        />
-      </Stack>
+      {/* ── FILTER & DATE SELECTION BAR (HIDDEN ON PRINT) ── */}
+      <AppCard sx={{ mb: 3 }} className="no-print">
+        <Stack spacing={2}>
+          {/* Quick Date Preset Chips */}
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+            <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ textTransform: "uppercase", mr: 0.5 }}>
+              {isHindi ? "त्वरित तिथियां:" : "Quick Dates:"}
+            </Typography>
+            {[
+              { id: "all", label: isHindi ? "सभी समय" : "All Time" },
+              { id: "today", label: isHindi ? "आज" : "Today" },
+              { id: "yesterday", label: isHindi ? "कल (बीता)" : "Yesterday" },
+              { id: "week", label: isHindi ? "इस सप्ताह" : "This Week" },
+              { id: "month", label: isHindi ? "इस माह" : "This Month" },
+              { id: "custom", label: isHindi ? "कस्टम तारीख" : "Custom Dates" },
+            ].map((p) => (
+              <Chip
+                key={p.id}
+                label={p.label}
+                clickable
+                color={quickDateFilter === p.id ? "primary" : "default"}
+                variant={quickDateFilter === p.id ? "filled" : "outlined"}
+                onClick={() => handleQuickDateFilter(p.id)}
+                sx={{ fontWeight: 700 }}
+              />
+            ))}
+          </Box>
 
-      <SearchToolbar
-        search={search}
-        setSearch={setSearch}
-        placeholder={isHindi ? "विक्रेता, कार्य या आयोजन के नाम से खोजें..." : "Search expenses by vendor name, purpose, or event..."}
-      />
+          {/* Event Dropdown & Custom Dates */}
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "1fr",
+                sm: quickDateFilter === "custom" ? "repeat(2, 1fr)" : "1fr",
+                md: quickDateFilter === "custom" ? "1.5fr 1fr 1fr" : "1fr",
+              },
+              gap: 1.5,
+              alignItems: "center",
+            }}
+          >
+            {/* Event Dropdown */}
+            <AppInput
+              select
+              label={isHindi ? "आयोजन अनुसार फ़िल्टर (Event)" : "Filter by Event"}
+              value={selectedEventId}
+              onChange={(e) => {
+                setSelectedEventId(e.target.value);
+                setPage(0);
+              }}
+              size="small"
+              startIcon={<EventIcon fontSize="small" />}
+              fullWidth
+            >
+              <MenuItem value="">
+                {isHindi ? "सभी आयोजन (All Events & General)" : "All Events & General"}
+              </MenuItem>
+              {events.map((evt) => (
+                <MenuItem key={evt.id} value={String(evt.id)}>
+                  {evt.name}
+                </MenuItem>
+              ))}
+            </AppInput>
 
-      <AppTable
-        columns={columns}
-        rows={filtered}
-        loading={loading}
-        totalRows={totalRows}
-        page={page}
-        rowsPerPage={rowsPerPage}
-        onPageChange={(event, newPage) => setPage(newPage)}
-        onRowsPerPageChange={(event) => {
-          setRowsPerPage(parseInt(event.target.value, 10));
-          setPage(0);
+            {/* Custom Dates (if quickDateFilter === "custom") */}
+            {quickDateFilter === "custom" && (
+              <>
+                <AppInput
+                  type="date"
+                  label={isHindi ? "प्रारंभ तिथि (From)" : "From Date"}
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  size="small"
+                  startIcon={<CalendarMonthIcon fontSize="small" />}
+                  InputLabelProps={{ shrink: true }}
+                />
+                <AppInput
+                  type="date"
+                  label={isHindi ? "अंतिम तिथि (To)" : "To Date"}
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  size="small"
+                  startIcon={<CalendarMonthIcon fontSize="small" />}
+                  InputLabelProps={{ shrink: true }}
+                />
+              </>
+            )}
+          </Box>
+
+          {/* Active Vendor Filter Notification */}
+          {selectedVendor && (
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", pt: 0.5 }}>
+              <Chip
+                icon={<StorefrontIcon fontSize="small" />}
+                label={`${isHindi ? "चयनित विक्रेता:" : "Filtered by Vendor:"} ${selectedVendor}`}
+                color="primary"
+                onDelete={() => setSelectedVendor("")}
+                sx={{ fontWeight: 800 }}
+              />
+              <AppButton size="small" variant="text" onClick={() => setSelectedVendor("")}>
+                {isHindi ? "सभी विक्रेता देखें (Show All)" : "Show All Vendors"}
+              </AppButton>
+            </Box>
+          )}
+        </Stack>
+      </AppCard>
+
+      {/* ── 1. VENDOR-WISE PAYMENT SUMMARY ("in which vendor how much we paid total list wise summary") ── */}
+      {summaryMetrics?.vendors && summaryMetrics.vendors.length > 0 && (
+        <AppCard
+          sx={{
+            mb: 3.5,
+            p: { xs: 2, sm: 2.5 },
+          }}
+        >
+          {/* Header */}
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+            sx={{ mb: 2 }}
+          >
+            <Box>
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <StorefrontIcon color="primary" />
+                <Typography variant="h6" fontWeight={800} color="text.primary">
+                  {isHindi ? "विक्रेता-वार भुगतान विवरणी" : "Vendor-Wise Payment Summary"}
+                </Typography>
+                <Chip
+                  size="small"
+                  label={`${summaryMetrics.vendors.length} ${isHindi ? "विक्रेता" : "Vendors"}`}
+                  sx={{ fontWeight: 700, height: 22 }}
+                />
+              </Stack>
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
+                {isHindi
+                  ? "प्रत्येक विक्रेता को कुल अनुबंध, भुगतान की गई राशि व शेष देनदारी का विवरण"
+                  : "Complete breakdown of contracted costs, disbursements, and pending dues per vendor"}
+              </Typography>
+            </Box>
+
+            <Stack direction="row" spacing={1} className="no-print">
+              <IconButton
+                size="small"
+                onClick={() => setShowVendorSummary(!showVendorSummary)}
+                title={showVendorSummary ? "Collapse" : "Expand"}
+              >
+                {showVendorSummary ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              </IconButton>
+            </Stack>
+          </Stack>
+
+          {showVendorSummary && (
+            <>
+              {/* Desktop Table View (≥ 900px, and ALWAYS on print) */}
+              <Box
+                sx={{
+                  display: { xs: "none", md: "block" },
+                  "@media print": { display: "block !important" },
+                }}
+              >
+                <TableContainer
+                  component={Paper}
+                  elevation={0}
+                  sx={{
+                    border: "1px solid",
+                    borderColor: "divider",
+                    borderRadius: radius.sm,
+                    maxHeight: 380,
+                  }}
+                >
+                  <Table stickyHeader size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 800, width: "4%" }}>#</TableCell>
+                        <TableCell sx={{ fontWeight: 800, width: "26%" }}>
+                          {isHindi ? "विक्रेता का नाम" : "Vendor Name"}
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 800, width: "18%" }}>
+                          {isHindi ? "संबंधित आयोजन" : "Associated Event(s)"}
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 800, width: "8%" }} align="center">
+                          {isHindi ? "बिल" : "Bills"}
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 800, width: "13%" }} align="right">
+                          {isHindi ? "कुल अनुबंध (₹)" : "Total Cost (₹)"}
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 800, width: "13%" }} align="right">
+                          {isHindi ? "भुगतान किया (₹)" : "Paid So Far (₹)"}
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 800, width: "13%" }} align="right">
+                          {isHindi ? "बकाया राशि (₹)" : "Balance Due (₹)"}
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 800, width: "10%" }} align="center">
+                          {isHindi ? "स्थिति" : "Status"}
+                        </TableCell>
+                        <TableCell className="no-print" sx={{ fontWeight: 800, width: "8%" }} align="center">
+                          {isHindi ? "फ़िल्टर" : "Action"}
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {summaryMetrics.vendors.map((v, idx) => {
+                        const isSelected = selectedVendor === v.vendor_name;
+                        const isSettled = v.status === "fully_paid";
+                        const isPartial = v.status === "partial";
+
+                        return (
+                          <TableRow
+                            key={v.vendor_name}
+                            hover
+                            sx={{
+                              bgcolor: isSelected ? "action.selected" : "inherit",
+                            }}
+                          >
+                            <TableCell sx={{ color: "text.secondary", fontWeight: 700 }}>
+                              {idx + 1}
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="body2" fontWeight={800} color="text.primary">
+                                {v.vendor_name}
+                              </Typography>
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="caption" color="text.secondary">
+                                {v.events && v.events.length > 0 ? v.events.join(", ") : "—"}
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="center">
+                              <Chip
+                                size="small"
+                                label={v.count}
+                                sx={{ height: 20, fontSize: "0.7rem", fontWeight: 700 }}
+                              />
+                            </TableCell>
+                            <TableCell align="right">
+                              <Typography variant="body2" fontWeight={800}>
+                                ₹{Number(v.total_amount).toLocaleString("en-IN")}
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="right">
+                              <Typography variant="body2" fontWeight={800} color="success.main">
+                                ₹{Number(v.paid_amount).toLocaleString("en-IN")}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {v.payment_progress_percentage}%
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="right">
+                              <Typography
+                                variant="body2"
+                                fontWeight={900}
+                                sx={{ color: v.remaining_amount > 0 ? "warning.dark" : "text.secondary" }}
+                              >
+                                ₹{Number(v.remaining_amount).toLocaleString("en-IN")}
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="center">
+                              <Chip
+                                size="small"
+                                label={
+                                  isSettled
+                                    ? (isHindi ? "पूर्ण चुकता" : "SETTLED")
+                                    : isPartial
+                                    ? (isHindi ? "आंशिक" : "PARTIAL")
+                                    : (isHindi ? "अदत्त" : "UNPAID")
+                                }
+                                sx={{
+                                  height: 20,
+                                  fontSize: "0.68rem",
+                                  fontWeight: 800,
+                                  bgcolor: isSettled ? "#DCFCE7" : isPartial ? "#FEF3C7" : "#FEE2E2",
+                                  color: isSettled ? "#15803D" : isPartial ? "#B45309" : "#B91C1C",
+                                }}
+                              />
+                            </TableCell>
+                            <TableCell className="no-print" align="center">
+                              <AppButton
+                                size="small"
+                                variant={isSelected ? "primary" : "secondary"}
+                                onClick={() => setSelectedVendor(isSelected ? "" : v.vendor_name)}
+                                sx={{ py: 0.25, px: 1, fontSize: "0.7rem", height: 24 }}
+                              >
+                                {isSelected ? (isHindi ? "हटाएं" : "Clear") : (isHindi ? "खर्च देखें" : "View")}
+                              </AppButton>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Box>
+
+              {/* Mobile Cards View (< 900px, hidden on print) */}
+              <Box
+                sx={{
+                  display: { xs: "block", md: "none" },
+                  "@media print": { display: "none !important" },
+                }}
+              >
+                <Stack spacing={1.5}>
+                  {summaryMetrics.vendors.map((v) => {
+                    const isSelected = selectedVendor === v.vendor_name;
+                    const isSettled = v.status === "fully_paid";
+                    const isPartial = v.status === "partial";
+
+                    return (
+                      <Paper
+                        key={v.vendor_name}
+                        elevation={0}
+                        sx={{
+                          p: 2,
+                          borderRadius: radius.sm,
+                          border: "1px solid",
+                          borderColor: isSelected ? "primary.main" : "divider",
+                          bgcolor: isSelected ? "action.selected" : "background.paper",
+                        }}
+                      >
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                          <Typography variant="subtitle2" fontWeight={800} color="text.primary">
+                            {v.vendor_name}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            label={
+                              isSettled
+                                ? (isHindi ? "पूर्ण चुकता" : "SETTLED")
+                                : isPartial
+                                ? (isHindi ? "आंशिक" : "PARTIAL")
+                                : (isHindi ? "अदत्त" : "UNPAID")
+                            }
+                            sx={{
+                              height: 20,
+                              fontSize: "0.68rem",
+                              fontWeight: 800,
+                              bgcolor: isSettled ? "#DCFCE7" : isPartial ? "#FEF3C7" : "#FEE2E2",
+                              color: isSettled ? "#15803D" : isPartial ? "#B45309" : "#B91C1C",
+                            }}
+                          />
+                        </Stack>
+
+                        {v.events && v.events.length > 0 && (
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                            {isHindi ? "आयोजन:" : "Events:"} {v.events.join(", ")} • {v.count} {isHindi ? "बिल" : "bills"}
+                          </Typography>
+                        )}
+
+                        <Box sx={{ my: 1 }}>
+                          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.5 }}>
+                            <Typography variant="caption" color="text.secondary">
+                              {isHindi ? "भुगतान:" : "Paid:"} <strong>₹{Number(v.paid_amount).toLocaleString("en-IN")}</strong> / ₹{Number(v.total_amount).toLocaleString("en-IN")}
+                            </Typography>
+                            <Typography variant="caption" fontWeight={700} color="text.secondary">
+                              {v.payment_progress_percentage}%
+                            </Typography>
+                          </Stack>
+                          <LinearProgress
+                            variant="determinate"
+                            value={Math.min(100, v.payment_progress_percentage)}
+                            sx={{
+                              height: 6,
+                              borderRadius: 3,
+                              bgcolor: "rgba(0,0,0,0.08)",
+                              "& .MuiLinearProgress-bar": {
+                                bgcolor: isSettled ? "success.main" : "primary.main",
+                              },
+                            }}
+                          />
+                        </Box>
+
+                        <Divider sx={{ my: 1 }} />
+
+                        <Stack direction="row" justifyContent="space-between" alignItems="center">
+                          <Box>
+                            <Typography variant="caption" color="text.secondary">
+                              {isHindi ? "शेष देनदारी" : "Remaining Due"}
+                            </Typography>
+                            <Typography
+                              variant="h6"
+                              fontWeight={900}
+                              sx={{
+                                color: v.remaining_amount > 0 ? "warning.dark" : "text.secondary",
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              ₹{Number(v.remaining_amount).toLocaleString("en-IN")}
+                            </Typography>
+                          </Box>
+
+                          <AppButton
+                            size="small"
+                            variant={isSelected ? "primary" : "secondary"}
+                            onClick={() => setSelectedVendor(isSelected ? "" : v.vendor_name)}
+                          >
+                            {isSelected ? (isHindi ? "सभी देखें" : "Show All") : (isHindi ? "खर्च देखें" : "View Bills")}
+                          </AppButton>
+                        </Stack>
+                      </Paper>
+                    );
+                  })}
+                </Stack>
+              </Box>
+            </>
+          )}
+        </AppCard>
+      )}
+
+      {/* ── 2. EVENT-WISE SUMMARY CARDS (if multi-event and no single event selected) ── */}
+      {summaryMetrics?.events && summaryMetrics.events.length > 1 && !selectedEventId && (
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
+            gap: 2,
+            mb: 3,
+          }}
+          className="no-print"
+        >
+          {summaryMetrics.events.map((evt) => (
+            <Paper
+              key={evt.event_id || evt.event_name}
+              elevation={0}
+              sx={{
+                p: 2,
+                borderRadius: radius.sm,
+                border: "1px solid",
+                borderColor: "divider",
+                backgroundColor: "background.paper",
+              }}
+            >
+              <Typography variant="caption" fontWeight={800} color="primary.main" textTransform="uppercase">
+                {evt.event_name}
+              </Typography>
+              <Typography variant="h6" fontWeight={800} color="text.primary" sx={{ my: 0.5 }}>
+                ₹{Number(evt.total_amount).toLocaleString("en-IN")}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {isHindi ? "भुगतान:" : "Paid:"} ₹{Number(evt.paid_amount).toLocaleString("en-IN")} ({evt.count} {isHindi ? "बिल" : "bills"})
+              </Typography>
+            </Paper>
+          ))}
+        </Box>
+      )}
+
+      {/* ── 3. DETAILED CHRONOLOGICAL EXPENSE LIST (DESC: LATEST FIRST) ── */}
+      <Box sx={{ mb: 4 }}>
+        {/* Filter Chips & Search Toolbar */}
+        <Box className="no-print">
+          <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: "wrap", gap: 1 }}>
+            <Chip
+              label={`${isHindi ? "सभी" : "All"} (${totalRows || expenses.length})`}
+              onClick={() => setStatusFilter("all")}
+              color={statusFilter === "all" ? "primary" : "default"}
+              variant={statusFilter === "all" ? "filled" : "outlined"}
+              sx={{ fontWeight: 700 }}
+            />
+            <Chip
+              label={`🟡 ${isHindi ? "अग्रिम / आंशिक" : "Advance / Partial"}`}
+              onClick={() => setStatusFilter("partial")}
+              color={statusFilter === "partial" ? "warning" : "default"}
+              variant={statusFilter === "partial" ? "filled" : "outlined"}
+              sx={{ fontWeight: 700 }}
+            />
+            <Chip
+              label={`🟢 ${isHindi ? "पूर्ण चुकता" : "Fully Settled"}`}
+              onClick={() => setStatusFilter("fully_paid")}
+              color={statusFilter === "fully_paid" ? "success" : "default"}
+              variant={statusFilter === "fully_paid" ? "filled" : "outlined"}
+              sx={{ fontWeight: 700 }}
+            />
+            <Chip
+              label={`⚪ ${isHindi ? "अदत्त / बाकी" : "Unpaid"}`}
+              onClick={() => setStatusFilter("unpaid")}
+              color={statusFilter === "unpaid" ? "default" : "default"}
+              variant={statusFilter === "unpaid" ? "filled" : "outlined"}
+              sx={{ fontWeight: 700 }}
+            />
+          </Stack>
+
+          <SearchToolbar
+            search={search}
+            setSearch={setSearch}
+            placeholder={isHindi ? "विक्रेता, कार्य या आयोजन के नाम से खोजें..." : "Search expenses by vendor name, purpose, or event..."}
+          />
+        </Box>
+
+        {/* Desktop Table View (≥ 900px, and ALWAYS in print) */}
+        <Box
+          sx={{
+            display: { xs: "none", md: "block" },
+            "@media print": { display: "block !important" },
+          }}
+        >
+          <AppTable
+            columns={columns}
+            rows={filtered}
+            loading={loading}
+            totalRows={totalRows}
+            page={page}
+            rowsPerPage={rowsPerPage}
+            onPageChange={(event, newPage) => setPage(newPage)}
+            onRowsPerPageChange={(event) => {
+              setRowsPerPage(parseInt(event.target.value, 10));
+              setPage(0);
+            }}
+            onEdit={can("expenses.create") ? (row) => navigate(`/expenses/${row.id}/edit`) : null}
+            onDelete={can("expenses.delete") ? (row) => setDeleteTarget(row) : null}
+          />
+        </Box>
+
+        {/* Mobile Cards View (< 900px, hidden on print) */}
+        <Box
+          sx={{
+            display: { xs: "block", md: "none" },
+            "@media print": { display: "none !important" },
+          }}
+        >
+          {loading ? (
+            <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+              <CircularProgress size={32} />
+            </Box>
+          ) : filtered.length === 0 ? (
+            <Paper elevation={0} sx={{ p: 4, textAlign: "center", border: "1px solid", borderColor: "divider" }}>
+              <Typography variant="body2" color="text.secondary">
+                {isHindi ? "कोई खर्च रिकॉर्ड नहीं मिला।" : "No expense records found."}
+              </Typography>
+            </Paper>
+          ) : (
+            <Stack spacing={1.5} sx={{ mb: 2 }}>
+              {filtered.map((row) => {
+                const total = Number(row.total_amount || row.amount || 0);
+                const paid = Number(row.paid_amount || row.amount || 0);
+                const percent = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
+                const remaining = Math.max(0, total - paid);
+                const isSettled = remaining <= 0.01 && total > 0;
+                const isPartial = paid > 0 && remaining > 0;
+                const payments = row.payments || [];
+
+                return (
+                  <Paper
+                    key={row.id}
+                    elevation={0}
+                    sx={{
+                      p: 2,
+                      borderRadius: radius.sm,
+                      border: "1px solid",
+                      borderColor: "divider",
+                      backgroundColor: "background.paper",
+                    }}
+                  >
+                    {/* Card Top: Ref #, Date & Status */}
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                      <Typography variant="caption" fontWeight={800} color="primary.main">
+                        {row.reference_number || `EXP-#${row.id}`}
+                      </Typography>
+                      <Stack direction="row" spacing={0.8} alignItems="center">
+                        <Typography variant="caption" color="text.secondary">
+                          {row.expense_date ? row.expense_date.slice(0, 10) : "—"}
+                        </Typography>
+                        <Chip
+                          size="small"
+                          label={
+                            isSettled
+                              ? (isHindi ? "पूर्ण चुकता" : "SETTLED")
+                              : isPartial
+                              ? (isHindi ? "आंशिक" : "PARTIAL")
+                              : (isHindi ? "अदत्त" : "UNPAID")
+                          }
+                          sx={{
+                            height: 20,
+                            fontSize: "0.65rem",
+                            fontWeight: 800,
+                            bgcolor: isSettled ? "#DCFCE7" : isPartial ? "#FEF3C7" : "#FEE2E2",
+                            color: isSettled ? "#15803D" : isPartial ? "#B45309" : "#B91C1C",
+                          }}
+                        />
+                      </Stack>
+                    </Stack>
+
+                    {/* Card Middle: Vendor & Description */}
+                    <Box sx={{ my: 1 }}>
+                      <Typography variant="subtitle2" fontWeight={800} color="text.primary">
+                        {row.vendor_name || (isHindi ? "सीधा व्यय" : "Direct Expense")}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                        {row.description || row.category}
+                      </Typography>
+                      <Typography variant="caption" color="primary.dark" display="block" sx={{ mt: 0.5, fontWeight: 700 }}>
+                        {isHindi ? "आयोजन:" : "Event:"} {row.event?.name || (isHindi ? "सामान्य आयोजन" : "General Event")}
+                      </Typography>
+                    </Box>
+
+                    {/* Financial Progress */}
+                    <Box sx={{ my: 1 }}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                        <Typography variant="caption" color="text.secondary">
+                          {isHindi ? "भुगतान:" : "Paid:"} <strong>₹{paid.toLocaleString("en-IN")}</strong> / ₹{total.toLocaleString("en-IN")}
+                        </Typography>
+                        <Typography variant="caption" fontWeight={700} color="text.secondary">
+                          {percent}%
+                        </Typography>
+                      </Stack>
+                      <LinearProgress
+                        variant="determinate"
+                        value={percent}
+                        sx={{
+                          height: 5,
+                          borderRadius: 3,
+                          mt: 0.5,
+                          bgcolor: "rgba(0,0,0,0.08)",
+                          "& .MuiLinearProgress-bar": {
+                            bgcolor: isSettled ? "success.main" : "primary.main",
+                          },
+                        }}
+                      />
+                    </Box>
+
+                    <Divider sx={{ my: 1 }} />
+
+                    {/* Card Bottom: Remaining Due & Actions */}
+                    <Stack direction="row" justifyContent="space-between" alignItems="center">
+                      <Box>
+                        <Typography variant="caption" color="text.secondary">
+                          {isHindi ? "बकाया देनदारी" : "Remaining Due"}
+                        </Typography>
+                        <Typography
+                          variant="subtitle1"
+                          fontWeight={900}
+                          sx={{
+                            color: remaining > 0 ? "warning.dark" : "success.main",
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          {remaining > 0 ? `₹${remaining.toLocaleString("en-IN")}` : "₹0 (Settled)"}
+                        </Typography>
+                      </Box>
+
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        <AppButton
+                          size="small"
+                          variant="outlined"
+                          color="inherit"
+                          startIcon={<HistoryIcon sx={{ fontSize: "14px !important" }} />}
+                          onClick={() => setActiveHistoryExpense(row)}
+                          sx={{ py: 0.25, px: 0.8, fontSize: "0.7rem", fontWeight: 700 }}
+                        >
+                          {payments.length} {isHindi ? "किश्तें" : "Pymts"}
+                        </AppButton>
+
+                        {remaining > 0 && (
+                          <Tooltip title={isHindi ? "अगली किश्त भुगतान करें" : "Pay Next Installment"}>
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              onClick={() => handleOpenPayDialog(row)}
+                              sx={{
+                                backgroundColor: colors.brand.subtleBg,
+                                "&:hover": { backgroundColor: "primary.main", color: "#fff" },
+                              }}
+                            >
+                              <AddIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+
+                        {can("expenses.create") && (
+                          <IconButton
+                            size="small"
+                            onClick={() => navigate(`/expenses/${row.id}/edit`)}
+                          >
+                            <EditOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        )}
+
+                        {can("expenses.delete") && (
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => setDeleteTarget(row)}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          )}
+        </Box>
+      </Box>
+
+      {/* ── PRINT-ONLY SIGNATURES ── */}
+      <Box
+        className="print-only"
+        sx={{
+          display: "none",
+          "@media print": { display: "block", mt: 6, pt: 3 },
         }}
-        onEdit={can("expenses.create") ? (row) => navigate(`/expenses/${row.id}/edit`) : null}
-        onDelete={can("expenses.delete") ? (row) => setDeleteTarget(row) : null}
-      />
+      >
+        <Box sx={{ display: "flex", justifyContent: "space-between", px: 4 }}>
+          <Box sx={{ textAlign: "center", width: "30%" }}>
+            <Box sx={{ borderTop: "1px dashed #94A3B8", pt: 1 }}>
+              <Typography variant="caption" fontWeight={700}>
+                {isHindi ? "कोषाध्यक्ष / लेखापाल" : "Treasurer / Cashier"}
+              </Typography>
+            </Box>
+          </Box>
+          <Box sx={{ textAlign: "center", width: "30%" }}>
+            <Box sx={{ borderTop: "1px dashed #94A3B8", pt: 1 }}>
+              <Typography variant="caption" fontWeight={700}>
+                {isHindi ? "सचिव" : "Secretary"}
+              </Typography>
+            </Box>
+          </Box>
+          <Box sx={{ textAlign: "center", width: "30%" }}>
+            <Box sx={{ borderTop: "1px dashed #94A3B8", pt: 1 }}>
+              <Typography variant="caption" fontWeight={700}>
+                {isHindi ? "अध्यक्ष / मुख्य ट्रस्टी" : "President / Trustee"}
+              </Typography>
+            </Box>
+          </Box>
+        </Box>
+      </Box>
 
       {/* ── RECORD INSTALLMENT PAYMENT DIALOG ── */}
       <Dialog

@@ -48,10 +48,13 @@ import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import HistoryIcon from "@mui/icons-material/History";
 import DeleteIcon from "@mui/icons-material/Delete";
+import DownloadIcon from "@mui/icons-material/Download";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import toast from "react-hot-toast";
 
 // Services & Components
-import { getDailyCollectionReportApi } from "../../services/reportService";
+import { getDailyCollectionReportApi, downloadDailyCollectionPdfApi } from "../../services/reportService";
 import { getEventsApi } from "../../services/eventService";
 import { getUsersApi } from "../../services/userService";
 import { recordCashHandoverApi, getCashHandoversApi, deleteCashHandoverApi } from "../../services/cashHandoverService";
@@ -226,6 +229,39 @@ export default function DailyCollection() {
 
   const collectors = reportData?.collectors || [];
   const paymentMethods = reportData?.payment_methods || {};
+  const allDonations = reportData?.donations || [];
+  const organization = reportData?.organization || {};
+
+  const [donorSearchQuery, setDonorSearchQuery] = useState("");
+  const [donorModeFilter, setDonorModeFilter] = useState("all");
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  // Filtered donor collection statement list (latest entry first - DESC)
+  const filteredDonations = allDonations.filter((d) => {
+    if (donorModeFilter === "cash" && d.payment_method !== "cash") return false;
+    if (donorModeFilter === "online" && d.payment_method === "cash") return false;
+
+    if (!donorSearchQuery.trim()) return true;
+    const q = donorSearchQuery.toLowerCase();
+    const receiptNo = String(d.receipt_number || "").toLowerCase();
+    const donor = String(d.donor_name || d.household?.name || "").toLowerCase();
+    const phone = String(d.donor_mobile || d.household?.mobile || "");
+    const address = String(d.donor_address || d.household?.address || "").toLowerCase();
+    const collector = String(d.collector_name || d.collector?.name || "").toLowerCase();
+    const event = String(d.event_name || d.event?.name || "").toLowerCase();
+
+    return (
+      receiptNo.includes(q) ||
+      donor.includes(q) ||
+      phone.includes(q) ||
+      address.includes(q) ||
+      collector.includes(q) ||
+      event.includes(q)
+    );
+  });
+
+  const cashDonationsCount = allDonations.filter((d) => d.payment_method === "cash").length;
+  const onlineDonationsCount = allDonations.filter((d) => d.payment_method !== "cash").length;
 
   // Generate WhatsApp Message (English or Hindi based on active language)
   const generateWhatsAppText = () => {
@@ -513,6 +549,63 @@ export default function DailyCollection() {
     }
   };
 
+  // Helper to format payment date and time
+  const formatPaymentDateTime = (dateVal) => {
+    if (!dateVal) return { date: "—", time: "—" };
+    try {
+      const clean = typeof dateVal === "string" ? dateVal.replace(" ", "T") : dateVal;
+      const dt = new Date(clean);
+      if (isNaN(dt.getTime())) return { date: String(dateVal), time: "" };
+      return {
+        date: dt.toLocaleDateString(isHindi ? "hi-IN" : "en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        time: dt.toLocaleTimeString(isHindi ? "hi-IN" : "en-IN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        }),
+      };
+    } catch {
+      return { date: String(dateVal), time: "" };
+    }
+  };
+
+  // Download Daily Collection PDF Statement
+  const handleDownloadPdf = async () => {
+    try {
+      setDownloadingPdf(true);
+      toast.loading(isHindi ? "PDF रिपोर्ट तैयार हो रही है..." : "Generating PDF statement...", { id: "pdf-toast" });
+      const params = {
+        date_from: dateFrom,
+        date_to: dateTo,
+      };
+      if (selectedEventId) params.event_id = selectedEventId;
+
+      const res = await downloadDailyCollectionPdfApi(params);
+      const blob = new Blob([res.data], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute(
+        "download",
+        `Daily_Collection_${dateFrom}${dateTo !== dateFrom ? `_to_${dateTo}` : ""}.pdf`
+      );
+      document.body.appendChild(link);
+      link.click();
+      link.parentNode.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      toast.success(isHindi ? "PDF सफलतापूर्वक डाउनलोड हो गई!" : "PDF downloaded successfully!", { id: "pdf-toast" });
+    } catch (err) {
+      console.error("PDF download error", err);
+      toast.error(isHindi ? "PDF डाउनलोड करने में त्रुटि हुई" : "Failed to download PDF", { id: "pdf-toast" });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   // Status Tag Renderer
   const renderHandoverStatusChip = (collector) => {
     const status = collector.handover_status || (collector.cash_in_hand <= 0 ? "settled" : "pending");
@@ -611,7 +704,7 @@ export default function DailyCollection() {
             <Box
               sx={{
                 display: "grid",
-                gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(3, auto)", md: "repeat(5, auto)" },
+                gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(3, auto)", md: "repeat(6, auto)" },
                 gap: 1,
                 width: { xs: "100%", sm: "auto" },
                 mt: { xs: 1.5, sm: 0 },
@@ -625,6 +718,25 @@ export default function DailyCollection() {
                 onClick={() => fetchReport(dateFrom, dateTo, selectedEventId)}
               >
                 {isHindi ? "ताज़ा करें" : "Refresh"}
+              </AppButton>
+
+              <AppButton
+                fullWidth
+                variant="secondary"
+                size="small"
+                disabled={downloadingPdf || loading}
+                startIcon={
+                  downloadingPdf ? (
+                    <CircularProgress size={16} color="inherit" />
+                  ) : (
+                    <PictureAsPdfIcon sx={{ color: "#EF4444" }} />
+                  )
+                }
+                onClick={handleDownloadPdf}
+              >
+                {downloadingPdf
+                  ? isHindi ? "तैयार हो रहा..." : "Generating..."
+                  : isHindi ? "PDF स्टेटमेंट" : "PDF Statement"}
               </AppButton>
 
               <AppButton
@@ -764,14 +876,36 @@ export default function DailyCollection() {
         className="print-only"
         sx={{
           display: "none",
-          "@media print": { display: "block", mb: 3, textAlign: "center" },
+          "@media print": { display: "block", mb: 2.5, textAlign: "center" },
         }}
       >
-        <Typography variant="h5" fontWeight={900}>
-          {isHindi ? "दैनिक चंदा संग्रह व रोकड़ सुपुर्दगी विवरण" : "Daily Collection & Cash Handover Summary Sheet"}
+        <Typography variant="h5" fontWeight={900} sx={{ textTransform: "uppercase", color: "#C2410C", letterSpacing: 0.5 }}>
+          {organization?.name || "Community Donation Management"}
         </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {t("common.date", "Date")}: {dateFrom === dateTo ? dateFrom : `${dateFrom} to ${dateTo}`}
+        {(organization?.address || organization?.phone) && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
+            {[organization?.address, organization?.phone && `Phone: ${organization.phone}`].filter(Boolean).join(" • ")}
+          </Typography>
+        )}
+        <Box
+          sx={{
+            display: "inline-block",
+            bgcolor: "#FFEDD5",
+            color: "#9A3412",
+            border: "1px solid #FDBA74",
+            px: 2,
+            py: 0.5,
+            borderRadius: 1,
+            fontWeight: 800,
+            fontSize: "0.85rem",
+            textTransform: "uppercase",
+            my: 1,
+          }}
+        >
+          {isHindi ? "दैनिक चंदा संग्रह व रोकड़ सुपुर्दगी विवरणी" : "Daily Donation Collection Statement"}
+        </Box>
+        <Typography variant="body2" color="text.secondary" fontWeight={600}>
+          {isHindi ? "अवधि / तारीख" : "Period / Date"}: {dateFrom === dateTo ? dateFrom : `${dateFrom} to ${dateTo}`}
         </Typography>
         <Divider sx={{ my: 1.5 }} />
       </Box>
@@ -1271,6 +1405,7 @@ export default function DailyCollection() {
               display: "grid",
               gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(4, 1fr)" },
               gap: 2,
+              mb: 3.5,
             }}
           >
             {Object.entries(paymentMethods).map(([key, data]) => (
@@ -1301,6 +1436,419 @@ export default function DailyCollection() {
               </Paper>
             ))}
           </Box>
+
+          {/* ── 4. DONOR COLLECTION STATEMENT (LATEST FIRST - DESC) ── */}
+          <AppCard
+            sx={{
+              mb: 3.5,
+              p: { xs: 2, sm: 2.5 },
+            }}
+          >
+            {/* Header with Title, Count Summary & Action Buttons */}
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              justifyContent="space-between"
+              alignItems={{ xs: "flex-start", sm: "center" }}
+              spacing={2}
+              sx={{ mb: 2.5 }}
+            >
+              <Box>
+                <Stack direction="row" alignItems="center" spacing={1}>
+                  <ReceiptLongIcon color="primary" />
+                  <Typography variant="h6" fontWeight={800} color="text.primary">
+                    {isHindi ? "दानदाता संग्रह विवरणी (नवीनतम पहले)" : "Donor Collection Statement (Latest First)"}
+                  </Typography>
+                </Stack>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                  {dateFrom === dateTo
+                    ? `${isHindi ? "तारीख" : "Date"}: ${dateFrom}`
+                    : `${isHindi ? "अवधि" : "Period"}: ${dateFrom} ${isHindi ? "से" : "to"} ${dateTo}`}{" "}
+                  • <strong>{filteredDonations.length}</strong> {isHindi ? "रसीदें" : "slips"} •{" "}
+                  <strong>₹{filteredDonations.reduce((acc, curr) => acc + Number(curr.amount || 0), 0).toLocaleString("en-IN")}</strong>{" "}
+                  {isHindi ? "कुल संग्रह" : "collected"}
+                </Typography>
+              </Box>
+
+              <Stack direction="row" spacing={1} className="no-print" sx={{ width: { xs: "100%", sm: "auto" } }}>
+                <AppButton
+                  size="small"
+                  variant="secondary"
+                  disabled={downloadingPdf || loading}
+                  startIcon={
+                    downloadingPdf ? (
+                      <CircularProgress size={16} color="inherit" />
+                    ) : (
+                      <PictureAsPdfIcon sx={{ color: "#EF4444" }} />
+                    )
+                  }
+                  onClick={handleDownloadPdf}
+                  sx={{ flex: { xs: 1, sm: "initial" } }}
+                >
+                  {downloadingPdf
+                    ? (isHindi ? "तैयार हो रहा..." : "Generating...")
+                    : (isHindi ? "PDF डाउनलोड" : "Download PDF")}
+                </AppButton>
+                <AppButton
+                  size="small"
+                  variant="secondary"
+                  startIcon={<PrintIcon />}
+                  onClick={handlePrint}
+                  sx={{ flex: { xs: 1, sm: "initial" } }}
+                >
+                  {isHindi ? "प्रिंट विवरणी" : "Print Statement"}
+                </AppButton>
+              </Stack>
+            </Stack>
+
+            {/* Filter and Search Bar (Hidden on Print) */}
+            <Stack
+              className="no-print"
+              direction={{ xs: "column", md: "row" }}
+              spacing={1.5}
+              alignItems={{ xs: "stretch", md: "center" }}
+              justifyContent="space-between"
+              sx={{
+                mb: 2.5,
+                p: 1.5,
+                borderRadius: radius.sm,
+                bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "grey.50"),
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
+              {/* Search input */}
+              <Box sx={{ flex: 1 }}>
+                <AppInput
+                  placeholder={
+                    isHindi
+                      ? "दानदाता नाम, मोबाइल, पता, रसीद क्र., कार्यकर्ता से खोजें..."
+                      : "Search by donor name, phone, address, receipt #, collector..."
+                  }
+                  value={donorSearchQuery}
+                  onChange={(e) => setDonorSearchQuery(e.target.value)}
+                  startIcon={<SearchIcon fontSize="small" />}
+                  size="small"
+                  fullWidth
+                />
+              </Box>
+
+              {/* Payment Mode filter chips */}
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Chip
+                  size="small"
+                  label={`${isHindi ? "सभी" : "All"} (${allDonations.length})`}
+                  clickable
+                  color={donorModeFilter === "all" ? "primary" : "default"}
+                  variant={donorModeFilter === "all" ? "filled" : "outlined"}
+                  onClick={() => setDonorModeFilter("all")}
+                  sx={{ fontWeight: 700 }}
+                />
+                <Chip
+                  size="small"
+                  label={`${isHindi ? "रोकड़ (Cash)" : "Cash"} (${cashDonationsCount})`}
+                  clickable
+                  color={donorModeFilter === "cash" ? "success" : "default"}
+                  variant={donorModeFilter === "cash" ? "filled" : "outlined"}
+                  onClick={() => setDonorModeFilter("cash")}
+                  sx={{ fontWeight: 700 }}
+                />
+                <Chip
+                  size="small"
+                  label={`${isHindi ? "ऑनलाइन (UPI/Bank)" : "Online"} (${onlineDonationsCount})`}
+                  clickable
+                  color={donorModeFilter === "online" ? "info" : "default"}
+                  variant={donorModeFilter === "online" ? "filled" : "outlined"}
+                  onClick={() => setDonorModeFilter("online")}
+                  sx={{ fontWeight: 700 }}
+                />
+              </Stack>
+            </Stack>
+
+            {/* List / Table Content */}
+            {filteredDonations.length === 0 ? (
+              <Box sx={{ textAlign: "center", py: 5 }}>
+                <ReceiptLongIcon sx={{ fontSize: 44, color: "text.disabled", mb: 1 }} />
+                <Typography variant="body2" color="text.secondary" fontWeight={600}>
+                  {donorSearchQuery || donorModeFilter !== "all"
+                    ? (isHindi ? "दिए गए फ़िल्टर के अनुसार कोई रसीद नहीं मिली।" : "No receipts found matching the filter criteria.")
+                    : (isHindi ? "इस चयनित अवधि में कोई चंदा संग्रह दर्ज नहीं हुआ है।" : "No donation collections recorded for this period.")}
+                </Typography>
+              </Box>
+            ) : (
+              <>
+                {/* ── DESKTOP TABLE VIEW (≥ 900px, and ALWAYS in Print) ── */}
+                <Box
+                  sx={{
+                    display: { xs: "none", md: "block" },
+                    "@media print": { display: "block !important" },
+                  }}
+                >
+                  <TableContainer
+                    component={Paper}
+                    elevation={0}
+                    sx={{
+                      border: "1px solid",
+                      borderColor: "divider",
+                      borderRadius: radius.sm,
+                      maxHeight: { xs: "none", md: 540 },
+                    }}
+                  >
+                    <Table stickyHeader size="small">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 800, width: "4%" }}>#</TableCell>
+                          <TableCell sx={{ fontWeight: 800, width: "13%" }}>
+                            <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                              <AccessTimeIcon sx={{ fontSize: 15 }} />
+                              <span>{isHindi ? "समय व दिनांक" : "Time & Date"}</span>
+                            </Box>
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 800, width: "13%" }}>
+                            {isHindi ? "रसीद क्र." : "Receipt #"}
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 800, width: "26%" }}>
+                            {isHindi ? "दानदाता / परिवार" : "Donor / Household"}
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 800, width: "14%" }}>
+                            {isHindi ? "आयोजन" : "Event"}
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 800, width: "10%" }} align="center">
+                            {isHindi ? "माध्यम" : "Mode"}
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 800, width: "12%" }} align="right">
+                            {isHindi ? "राशि (₹)" : "Amount (₹)"}
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 800, width: "12%" }}>
+                            {isHindi ? "कार्यकर्ता" : "Collector"}
+                          </TableCell>
+                          <TableCell className="no-print" sx={{ fontWeight: 800, width: "6%" }} align="center">
+                            {isHindi ? "पर्ची" : "Slip"}
+                          </TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {filteredDonations.map((d, index) => {
+                          const dt = formatPaymentDateTime(d.payment_date || d.created_at);
+                          const isCash = d.payment_method === "cash";
+
+                          return (
+                            <TableRow key={d.payment_id || d.id} hover>
+                              <TableCell sx={{ color: "text.secondary", fontWeight: 700 }}>
+                                {index + 1}
+                              </TableCell>
+                              <TableCell>
+                                <Typography variant="body2" fontWeight={700} color="text.primary">
+                                  {dt.time}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {dt.date}
+                                </Typography>
+                              </TableCell>
+                              <TableCell>
+                                <Typography variant="body2" fontWeight={800} color="primary.main">
+                                  {d.receipt_number || `#${d.id}`}
+                                </Typography>
+                              </TableCell>
+                              <TableCell>
+                                <Typography variant="body2" fontWeight={700} color="text.primary">
+                                  {d.donor_name || d.household?.name || "General Donor"}
+                                </Typography>
+                                {(d.donor_mobile || d.donor_address) && (
+                                  <Typography variant="caption" color="text.secondary" display="block">
+                                    {[d.donor_mobile, d.donor_address].filter(Boolean).join(" • ")}
+                                  </Typography>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                <Typography variant="body2" color="text.secondary">
+                                  {d.event_name || "—"}
+                                </Typography>
+                              </TableCell>
+                              <TableCell align="center">
+                                <Chip
+                                  size="small"
+                                  label={isCash ? "CASH" : (d.payment_method ? d.payment_method.toUpperCase() : "ONLINE")}
+                                  sx={{
+                                    height: 22,
+                                    fontSize: "0.68rem",
+                                    fontWeight: 800,
+                                    bgcolor: isCash
+                                      ? (theme) => (theme.palette.mode === "dark" ? "rgba(34, 197, 94, 0.2)" : "#DCFCE7")
+                                      : (theme) => (theme.palette.mode === "dark" ? "rgba(14, 165, 233, 0.2)" : "#E0F2FE"),
+                                    color: isCash ? "#15803D" : "#0369A1",
+                                    border: "1px solid",
+                                    borderColor: isCash ? "#86EFAC" : "#7DD3FC",
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell align="right">
+                                <Typography variant="body2" fontWeight={900} color="success.main">
+                                  ₹{Number(d.amount).toLocaleString("en-IN")}
+                                </Typography>
+                              </TableCell>
+                              <TableCell>
+                                <Typography variant="caption" fontWeight={700} color="text.primary">
+                                  {d.collector_name || "—"}
+                                </Typography>
+                              </TableCell>
+                              <TableCell className="no-print" align="center">
+                                <Tooltip title={isHindi ? "रसीद पर्ची देखें" : "View Receipt Slip"}>
+                                  <IconButton
+                                    size="small"
+                                    component={Link}
+                                    to={`/donations/${d.donation_id || d.id}`}
+                                    target="_blank"
+                                    color="primary"
+                                  >
+                                    <OpenInNewIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </Box>
+
+                {/* ── MOBILE CARD VIEW (< 900px, hidden on print) ── */}
+                <Box
+                  sx={{
+                    display: { xs: "block", md: "none" },
+                    "@media print": { display: "none !important" },
+                  }}
+                >
+                  <Stack spacing={1.5}>
+                    {filteredDonations.map((d) => {
+                      const dt = formatPaymentDateTime(d.payment_date || d.created_at);
+                      const isCash = d.payment_method === "cash";
+
+                      return (
+                        <Paper
+                          key={d.payment_id || d.id}
+                          elevation={0}
+                          sx={{
+                            p: 2,
+                            borderRadius: radius.sm,
+                            border: "1px solid",
+                            borderColor: "divider",
+                            backgroundColor: "background.paper",
+                          }}
+                        >
+                          {/* Card Top: Receipt #, Time & Mode */}
+                          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                            <Stack direction="row" alignItems="center" spacing={1}>
+                              <Typography variant="caption" fontWeight={800} color="primary.main">
+                                {d.receipt_number || `#${d.id}`}
+                              </Typography>
+                              <Chip
+                                size="small"
+                                label={isCash ? "CASH" : (d.payment_method ? d.payment_method.toUpperCase() : "ONLINE")}
+                                sx={{
+                                  height: 20,
+                                  fontSize: "0.65rem",
+                                  fontWeight: 800,
+                                  bgcolor: isCash ? "#DCFCE7" : "#E0F2FE",
+                                  color: isCash ? "#15803D" : "#0369A1",
+                                }}
+                              />
+                            </Stack>
+                            <Stack direction="row" alignItems="center" spacing={0.5}>
+                              <AccessTimeIcon sx={{ fontSize: 13, color: "text.secondary" }} />
+                              <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                                {dt.time}
+                              </Typography>
+                            </Stack>
+                          </Stack>
+
+                          {/* Card Middle: Donor Name & Details */}
+                          <Box sx={{ my: 1 }}>
+                            <Typography variant="subtitle2" fontWeight={800} color="text.primary">
+                              {d.donor_name || d.household?.name || "General Donor"}
+                            </Typography>
+                            {(d.donor_mobile || d.donor_address) && (
+                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
+                                {[d.donor_mobile, d.donor_address].filter(Boolean).join(" • ")}
+                              </Typography>
+                            )}
+                            {d.event_name && (
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {isHindi ? "आयोजन:" : "Event:"} {d.event_name}
+                              </Typography>
+                            )}
+                            {d.collector_name && (
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {isHindi ? "कार्यकर्ता:" : "Collector:"} <strong>{d.collector_name}</strong>
+                              </Typography>
+                            )}
+                          </Box>
+
+                          <Divider sx={{ my: 1 }} />
+
+                          {/* Card Bottom: Amount & View Action */}
+                          <Stack direction="row" justifyContent="space-between" alignItems="center">
+                            <Box>
+                              <Typography variant="caption" color="text.secondary">
+                                {isHindi ? "जमा राशि" : "Amount Paid"}
+                              </Typography>
+                              <Typography variant="h6" fontWeight={900} color="success.main" sx={{ lineHeight: 1.2 }}>
+                                ₹{Number(d.amount).toLocaleString("en-IN")}
+                              </Typography>
+                            </Box>
+
+                            <AppButton
+                              size="small"
+                              variant="secondary"
+                              component={Link}
+                              to={`/donations/${d.donation_id || d.id}`}
+                              target="_blank"
+                              endIcon={<OpenInNewIcon fontSize="small" />}
+                            >
+                              {isHindi ? "रसीद देखें" : "View Slip"}
+                            </AppButton>
+                          </Stack>
+                        </Paper>
+                      );
+                    })}
+                  </Stack>
+                </Box>
+              </>
+            )}
+
+            {/* ── PRINT-ONLY SIGNATURES ── */}
+            <Box
+              className="print-only"
+              sx={{
+                display: "none",
+                "@media print": { display: "block", mt: 6, pt: 3 },
+              }}
+            >
+              <Box sx={{ display: "flex", justifyContent: "space-between", px: 4 }}>
+                <Box sx={{ textAlign: "center", width: "30%" }}>
+                  <Box sx={{ borderTop: "1px dashed #94A3B8", pt: 1 }}>
+                    <Typography variant="caption" fontWeight={700}>
+                      {isHindi ? "कोषाध्यक्ष / प्राप्तकर्ता" : "Treasurer / Cashier"}
+                    </Typography>
+                  </Box>
+                </Box>
+                <Box sx={{ textAlign: "center", width: "30%" }}>
+                  <Box sx={{ borderTop: "1px dashed #94A3B8", pt: 1 }}>
+                    <Typography variant="caption" fontWeight={700}>
+                      {isHindi ? "सचिव" : "Secretary"}
+                    </Typography>
+                  </Box>
+                </Box>
+                <Box sx={{ textAlign: "center", width: "30%" }}>
+                  <Box sx={{ borderTop: "1px dashed #94A3B8", pt: 1 }}>
+                    <Typography variant="caption" fontWeight={700}>
+                      {isHindi ? "अध्यक्ष" : "President"}
+                    </Typography>
+                  </Box>
+                </Box>
+              </Box>
+            </Box>
+          </AppCard>
         </>
       )}
 

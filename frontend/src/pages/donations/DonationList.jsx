@@ -22,6 +22,8 @@ import {
   TableRow,
   MenuItem,
   Alert,
+  Divider,
+  CircularProgress,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import VolunteerActivismIcon from "@mui/icons-material/VolunteerActivism";
@@ -35,6 +37,9 @@ import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
 import NotesIcon from "@mui/icons-material/Notes";
 import DeleteIcon from "@mui/icons-material/Delete";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import toast from "react-hot-toast";
 
 import PageHeader from "../../components/common/PageHeader";
@@ -94,14 +99,6 @@ export default function DonationList() {
   const [historyTarget, setHistoryTarget] = useState(null);
   const [deletingPaymentId, setDeletingPaymentId] = useState(null);
 
-  useEffect(() => {
-    setPage(0);
-  }, [debouncedSearch, statusFilter]);
-
-  useEffect(() => {
-    loadDonations();
-  }, [page, rowsPerPage, debouncedSearch, statusFilter]);
-
   const loadDonations = async () => {
     setLoading(true);
     try {
@@ -130,6 +127,14 @@ export default function DonationList() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    setPage(0);
+  }, [debouncedSearch, statusFilter]);
+
+  useEffect(() => {
+    loadDonations();
+  }, [page, rowsPerPage, debouncedSearch, statusFilter]);
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
@@ -663,15 +668,27 @@ export default function DonationList() {
           gap={2}
           sx={{ mb: 2 }}
         >
-          {/* Status Filter Chips */}
-          <Stack direction="row" spacing={1} flexWrap="wrap">
+          {/* Status Filter Chips (Horizontally touch-scrollable on mobile) */}
+          <Box
+            sx={{
+              display: "flex",
+              gap: 1,
+              overflowX: "auto",
+              pb: 0.5,
+              maxWidth: "100%",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              WebkitOverflowScrolling: "touch",
+              whiteSpace: "nowrap",
+            }}
+          >
             <Chip
               clickable
               label={`${isHindi ? "सभी" : "All"} (${summary.totalCount})`}
               color={statusFilter === "all" ? "primary" : "default"}
               variant={statusFilter === "all" ? "filled" : "outlined"}
               onClick={() => setStatusFilter("all")}
-              sx={{ fontWeight: 700 }}
+              sx={{ fontWeight: 700, flexShrink: 0 }}
             />
             <Chip
               clickable
@@ -679,7 +696,7 @@ export default function DonationList() {
               color={statusFilter === "paid" ? "success" : "default"}
               variant={statusFilter === "paid" ? "filled" : "outlined"}
               onClick={() => setStatusFilter("paid")}
-              sx={{ fontWeight: 700 }}
+              sx={{ fontWeight: 700, flexShrink: 0 }}
             />
             <Chip
               clickable
@@ -687,7 +704,7 @@ export default function DonationList() {
               color={statusFilter === "partially_paid" ? "warning" : "default"}
               variant={statusFilter === "partially_paid" ? "filled" : "outlined"}
               onClick={() => setStatusFilter("partially_paid")}
-              sx={{ fontWeight: 700 }}
+              sx={{ fontWeight: 700, flexShrink: 0 }}
             />
             <Chip
               clickable
@@ -695,9 +712,9 @@ export default function DonationList() {
               color={statusFilter === "unpaid" ? "info" : "default"}
               variant={statusFilter === "unpaid" ? "filled" : "outlined"}
               onClick={() => setStatusFilter("unpaid")}
-              sx={{ fontWeight: 700 }}
+              sx={{ fontWeight: 700, flexShrink: 0 }}
             />
-          </Stack>
+          </Box>
         </Stack>
 
         <SearchToolbar
@@ -707,23 +724,276 @@ export default function DonationList() {
         />
       </Box>
 
-      {/* ── DATA TABLE ── */}
-      <AppTable
-        columns={columns}
-        rows={filtered}
-        loading={loading}
-        totalRows={totalRows}
-        page={page}
-        rowsPerPage={rowsPerPage}
-        onPageChange={(event, newPage) => setPage(newPage)}
-        onRowsPerPageChange={(event) => {
-          setRowsPerPage(parseInt(event.target.value, 10));
-          setPage(0);
-        }}
-        onView={(row) => navigate(`/donations/${row.id}/receipt`)}
-        onEdit={can("donations.edit") ? (row) => navigate(`/donations/${row.id}/edit`) : null}
-        onDelete={can("donations.delete") ? (row) => setDeleteTarget(row) : null}
-      />
+      {/* ── DESKTOP DATA TABLE (≥ 900px) ── */}
+      <Box sx={{ display: { xs: "none", md: "block" } }}>
+        <AppTable
+          columns={columns}
+          rows={filtered}
+          loading={loading}
+          totalRows={totalRows}
+          page={page}
+          rowsPerPage={rowsPerPage}
+          onPageChange={(event, newPage) => setPage(newPage)}
+          onRowsPerPageChange={(event) => {
+            setRowsPerPage(parseInt(event.target.value, 10));
+            setPage(0);
+          }}
+          onView={(row) => navigate(`/donations/${row.id}/receipt`)}
+          onEdit={can("donations.edit") ? (row) => navigate(`/donations/${row.id}/edit`) : null}
+          onDelete={can("donations.delete") ? (row) => setDeleteTarget(row) : null}
+        />
+      </Box>
+
+      {/* ── MOBILE TOUCH CARDS VIEW (< 900px) ── */}
+      <Box sx={{ display: { xs: "block", md: "none" } }}>
+        {loading ? (
+          <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+            <CircularProgress size={32} />
+          </Box>
+        ) : filtered.length === 0 ? (
+          <Paper elevation={0} sx={{ p: 4, textAlign: "center", border: "1px solid", borderColor: "divider" }}>
+            <Typography variant="body2" color="text.secondary">
+              {t("common.no_records", "No donation records found.")}
+            </Typography>
+          </Paper>
+        ) : (
+          <Stack spacing={1.5} sx={{ mb: 2 }}>
+            {filtered.map((row) => {
+              const total = Number(row?.pledged_amount ?? row?.amount ?? 0);
+              const paid = Number(row?.paid_amount ?? 0);
+              const remaining = Number(row?.remaining_amount ?? Math.max(0, total - paid));
+              const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 100;
+              const status = row?.payment_status || (paid >= total ? "paid" : paid > 0 ? "partially_paid" : "unpaid");
+              const isSettled = status === "paid" || remaining <= 0;
+              const isPartial = status === "partially_paid" || (paid > 0 && remaining > 0);
+              const donorName = row?.household?.name || row?.household?.head_name || row?.donor_name || "General Donor";
+              const mobile = row?.household?.mobile || row?.donor_mobile;
+
+              return (
+                <Paper
+                  key={row.id}
+                  elevation={0}
+                  sx={{
+                    p: 2,
+                    borderRadius: radius.sm,
+                    border: "1px solid",
+                    borderColor: "divider",
+                    backgroundColor: "background.paper",
+                  }}
+                >
+                  {/* Card Top: Receipt #, Date & Status Badge */}
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                    <Typography variant="caption" fontWeight={800} color="primary.main">
+                      {row.receipt_number || `REC-#${row.id}`}
+                    </Typography>
+                    <Stack direction="row" spacing={0.8} alignItems="center">
+                      <Typography variant="caption" color="text.secondary">
+                        {row.donated_at
+                          ? new Date(row.donated_at).toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" })
+                          : "—"}
+                      </Typography>
+                      <Chip
+                        size="small"
+                        label={
+                          isSettled
+                            ? `🟢 ${t("payment.fully_paid", "Paid")}`
+                            : isPartial
+                            ? `🟡 ${t("payment.partially_paid", "Partial")}`
+                            : `⚪ ${t("payment.unpaid", "Due")}`
+                        }
+                        sx={{
+                          height: 20,
+                          fontSize: "0.65rem",
+                          fontWeight: 800,
+                          bgcolor: isSettled ? "#DCFCE7" : isPartial ? "#FEF3C7" : "#F1F5F9",
+                          color: isSettled ? "#15803D" : isPartial ? "#B45309" : "#475569",
+                        }}
+                      />
+                    </Stack>
+                  </Stack>
+
+                  {/* Card Middle: Donor Name, Phone, Event */}
+                  <Box sx={{ my: 1 }}>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Avatar
+                        sx={{
+                          width: 28,
+                          height: 28,
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          background: colors.brand.gradient,
+                          color: "#FFFFFF",
+                        }}
+                      >
+                        {donorName.charAt(0)}
+                      </Avatar>
+                      <Box minWidth={0}>
+                        <Typography variant="subtitle2" fontWeight={800} color="text.primary" noWrap>
+                          {donorName}
+                        </Typography>
+                        {mobile && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {mobile}
+                          </Typography>
+                        )}
+                      </Box>
+                    </Stack>
+
+                    <Typography variant="caption" color="primary.dark" display="block" sx={{ mt: 0.75, fontWeight: 600 }}>
+                      {isHindi ? "आयोजन:" : "Event:"} {row.event?.name || (isHindi ? "सामान्य सहयोग" : "General Contribution")}
+                    </Typography>
+                  </Box>
+
+                  {/* Financial Progress: Paid vs Pledged */}
+                  <Box sx={{ my: 1 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                      <Typography variant="caption" color="text.secondary">
+                        {isHindi ? "प्राप्त राशि:" : "Collected:"} <strong>₹{paid.toLocaleString("en-IN")}</strong> / ₹{total.toLocaleString("en-IN")}
+                      </Typography>
+                      <Typography variant="caption" fontWeight={700} color="text.secondary">
+                        {pct}%
+                      </Typography>
+                    </Stack>
+                    <LinearProgress
+                      variant="determinate"
+                      value={pct}
+                      sx={{
+                        height: 5,
+                        borderRadius: 3,
+                        mt: 0.5,
+                        bgcolor: "rgba(0,0,0,0.08)",
+                        "& .MuiLinearProgress-bar": {
+                          bgcolor: isSettled ? "success.main" : isPartial ? "warning.main" : "text.disabled",
+                        },
+                      }}
+                    />
+                  </Box>
+
+                  <Divider sx={{ my: 1 }} />
+
+                  {/* Card Bottom: Balance Due & Actions */}
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Box>
+                      <Typography variant="caption" color="text.secondary">
+                        {isHindi ? "बकाया राशि" : "Balance Due"}
+                      </Typography>
+                      <Typography
+                        variant="subtitle1"
+                        fontWeight={900}
+                        sx={{
+                          color: remaining > 0 ? "warning.dark" : "success.main",
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        {remaining > 0 ? `₹${remaining.toLocaleString("en-IN")}` : "₹0 (Settled)"}
+                      </Typography>
+                    </Box>
+
+                    <Stack direction="row" spacing={0.5} alignItems="center">
+                      {remaining > 0 && (
+                        <AppButton
+                          variant="outlined"
+                          size="small"
+                          startIcon={<CurrencyRupeeIcon sx={{ fontSize: "0.85rem" }} />}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenCollect(row);
+                          }}
+                          sx={{ py: 0.25, px: 0.8, fontSize: "0.7rem", fontWeight: 800 }}
+                        >
+                          {t("payment.collect", "+ Collect")}
+                        </AppButton>
+                      )}
+
+                      <Tooltip title={isHindi ? "किश्त इतिहास" : "Payment History"}>
+                        <IconButton
+                          size="small"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHistoryTarget(row);
+                          }}
+                          sx={{ border: "1px solid", borderColor: "divider", borderRadius: radius.sm, p: 0.4 }}
+                        >
+                          <HistoryIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+
+                      <Tooltip title={isHindi ? "रसीद देखें" : "View Receipt"}>
+                        <IconButton
+                          size="small"
+                          color="primary"
+                          onClick={() => navigate(`/donations/${row.id}/receipt`)}
+                          sx={{ border: "1px solid", borderColor: "divider", borderRadius: radius.sm, p: 0.4 }}
+                        >
+                          <VisibilityOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+
+                      {can("donations.edit") && (
+                        <IconButton
+                          size="small"
+                          onClick={() => navigate(`/donations/${row.id}/edit`)}
+                          sx={{ p: 0.4 }}
+                        >
+                          <EditOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      )}
+
+                      {can("donations.delete") && (
+                        <IconButton
+                          size="small"
+                          color="error"
+                          onClick={() => setDeleteTarget(row)}
+                          sx={{ p: 0.4 }}
+                        >
+                          <DeleteOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      )}
+                    </Stack>
+                  </Stack>
+                </Paper>
+              );
+            })}
+
+            {/* Mobile Pagination Controls */}
+            {totalRows > rowsPerPage && (
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 1.5,
+                  mt: 1.5,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: radius.sm,
+                }}
+              >
+                <AppButton
+                  size="small"
+                  variant="secondary"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                >
+                  {isHindi ? "पिछला" : "Previous"}
+                </AppButton>
+                <Typography variant="caption" fontWeight={700} color="text.secondary">
+                  {page + 1} / {Math.ceil(totalRows / rowsPerPage)} ({totalRows} {isHindi ? "कुल" : "total"})
+                </Typography>
+                <AppButton
+                  size="small"
+                  variant="secondary"
+                  disabled={(page + 1) * rowsPerPage >= totalRows}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  {isHindi ? "अगला" : "Next"}
+                </AppButton>
+              </Paper>
+            )}
+          </Stack>
+        )}
+      </Box>
 
       {/* ── 1. COLLECT INSTALLMENT MODAL ── */}
       <Dialog

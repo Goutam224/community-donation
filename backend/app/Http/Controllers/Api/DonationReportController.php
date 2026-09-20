@@ -161,6 +161,34 @@ class DonationReportController extends Controller
     }
 
     /**
+     * Download or stream PDF statement for daily collection.
+     */
+    public function dailyCollectionPdf(
+        Request $request
+    ) {
+        $organizationId = $request->user()->organization_id;
+
+        $pdf = $this->reportService
+            ->dailyCollectionPdf(
+                $organizationId,
+                $request->only([
+                    'date_from',
+                    'date_to',
+                    'event_id',
+                    'collector_id',
+                ])
+            );
+
+        $dateFrom = $request->input('date_from', now()->toDateString());
+        $dateTo = $request->input('date_to', $dateFrom);
+        $fileName = $dateFrom === $dateTo
+            ? "daily_collection_{$dateFrom}.pdf"
+            : "daily_collection_{$dateFrom}_to_{$dateTo}.pdf";
+
+        return $pdf->download($fileName);
+    }
+
+    /**
      * Event Financial Statement & Audit Balance Sheet Report.
      */
     public function eventFinancials(

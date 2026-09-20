@@ -36,6 +36,8 @@ class DonationController extends Controller
             'date_from',
             'date_to',
             'per_page',
+            'sort_by',
+            'order_by',
         ]);
 
         $donations = $this->donationService->list(

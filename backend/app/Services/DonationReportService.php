@@ -353,7 +353,10 @@ public function annualSummary(
             $paymentsQuery->where('collected_by', $filters['collector_id']);
         }
 
-        $payments = $paymentsQuery->orderBy('payment_date', 'desc')->get();
+        $payments = $paymentsQuery
+            ->orderBy('payment_date', 'desc')
+            ->orderBy('id', 'desc')
+            ->get();
 
         // 1. Overall Totals
         $totalAmount = (float) $payments->sum('amount');
@@ -512,9 +515,45 @@ public function annualSummary(
                 'receipts_count' => $dayItems->count(),
             ];
         }
-        usort($dailyTrends, fn($a, $b) => strcmp($a['date'], $b['date']));
+        $organization = \App\Models\Organization::find($organizationId);
+
+        // 5. Complete Flat List of all donor collections (DESC order: newest entry first)
+        $allDonations = $payments->map(function ($p, $idx) {
+            $d = $p->donation;
+            $collectorUser = $p->collector ?? $d->collector ?? null;
+            $donorHousehold = $d->household ?? null;
+
+            return [
+                'id' => $p->id,
+                'donation_id' => $d->id ?? null,
+                'payment_id' => $p->id,
+                'receipt_number' => $d->receipt_number ?? "REC-{$p->id}",
+                'amount' => (float) $p->amount,
+                'total_pledged' => (float) ($d->pledged_amount ?? $d->amount ?? $p->amount),
+                'payment_method' => $p->payment_method ?? 'cash',
+                'payment_date' => $p->payment_date,
+                'donated_at' => $p->payment_date,
+                'created_at' => $p->created_at ? $p->created_at->toIso8601String() : null,
+                'donor_name' => $donorHousehold->name ?? 'Devotee / Donor',
+                'donor_mobile' => $donorHousehold->mobile ?? null,
+                'donor_address' => $donorHousehold->address ?? $donorHousehold->city ?? null,
+                'household' => $donorHousehold,
+                'event_name' => $d->event->name ?? 'General Donation',
+                'event' => $d->event ?? null,
+                'collector_name' => $collectorUser->name ?? 'Direct / Counter',
+                'collector' => $collectorUser,
+                'notes' => $p->notes ?? $d->notes ?? null,
+            ];
+        })->values()->toArray();
 
         return [
+            'organization' => [
+                'id' => $organization->id ?? $organizationId,
+                'name' => $organization->name ?? 'Community Donation',
+                'address' => $organization->address ?? null,
+                'phone' => $organization->phone ?? null,
+                'email' => $organization->email ?? null,
+            ],
             'filter' => [
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
@@ -534,10 +573,39 @@ public function annualSummary(
                 'total_households' => $totalHouseholds,
                 'collectors_count' => count($collectorsSummary),
             ],
+            'donations' => $allDonations,
             'collectors' => $collectorsSummary,
             'payment_methods' => $paymentMethodsBreakdown,
             'daily_trends' => $dailyTrends,
         ];
+    }
+
+    /**
+     * Generate PDF statement for daily collection report.
+     */
+    public function dailyCollectionPdf(
+        int $organizationId,
+        array $filters = []
+    ) {
+        $report = $this->dailyCollectionReport($organizationId, $filters);
+        $organization = \App\Models\Organization::find($organizationId);
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView(
+            'pdf.daily_collection',
+            [
+                'report' => $report,
+                'organization' => $organization,
+                'filters' => $report['filter'],
+                'summary' => $report['summary'],
+                'donations' => $report['donations'],
+                'collectors' => $report['collectors'],
+                'payment_methods' => $report['payment_methods'],
+            ]
+        );
+
+        $pdf->setPaper('A4', 'portrait');
+
+        return $pdf;
     }
 
     /**

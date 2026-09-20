@@ -38,6 +38,7 @@ class ExpenseController extends Controller
         $filters = $request->only([
             'search',
             'event_id',
+            'vendor_name',
             'category',
             'payment_status',
             'payment_method',
@@ -63,6 +64,49 @@ class ExpenseController extends Controller
             'data' => $expenses,
             'summary' => $summary,
         ]);
+    }
+
+    /**
+     * Download or stream PDF statement for expenses with vendor breakdown and event summary.
+     */
+    public function downloadPdf(
+        Request $request
+    ) {
+        $user = $request->user();
+
+        if (!$user->hasPermission('expenses.view')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You do not have permission to view expenses.',
+            ], 403);
+        }
+
+        $organizationId = $user->organization_id;
+
+        $filters = $request->only([
+            'search',
+            'event_id',
+            'category',
+            'payment_status',
+            'payment_method',
+            'status',
+            'date_from',
+            'date_to',
+            'vendor_name',
+        ]);
+
+        $pdf = $this->expenseService->expenseStatementPdf(
+            $organizationId,
+            $filters
+        );
+
+        $dateFrom = $request->input('date_from');
+        $dateTo = $request->input('date_to');
+        $dateSuffix = $dateFrom && $dateTo
+            ? ($dateFrom === $dateTo ? "_{$dateFrom}" : "_{$dateFrom}_to_{$dateTo}")
+            : "_" . date('Y-m-d');
+
+        return $pdf->download("expenses_statement{$dateSuffix}.pdf");
     }
 
     /**
